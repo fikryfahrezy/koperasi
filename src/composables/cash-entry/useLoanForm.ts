@@ -246,9 +246,16 @@ export function useLoanForm(pageState: WorkspacePageState) {
     },
   );
 
+  // A new plafond or tenor recomputes the installment; switching tabs keeps
+  // the one typed in the tab shown.
   watch(
-    () => [loanForm.value.plafond, loanForm.value.tenor],
-    () => {
+    [
+      () => pageState.tabId.value,
+      () => loanForm.value.plafond,
+      () => loanForm.value.tenor,
+    ],
+    ([tabId], [previousTabId]) => {
+      if (tabId !== previousTabId) return;
       loanInstallment.value.edited = false;
     },
   );
@@ -323,6 +330,7 @@ export function useLoanForm(pageState: WorkspacePageState) {
     loanForm,
     loanProvision,
     loanInstallment,
+    installmentValid,
     loanPreview,
     topUpLoans,
     loanPayoff,

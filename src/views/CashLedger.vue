@@ -187,8 +187,12 @@ const savingsBookOpening = computed(
   () => cashBook.value?.savingsBookOpeningBalance ?? null,
 );
 
+// Without a savings book opening for the year, Saldo Bank and Jumlah Total
+// stay blank, as on the opening row and in the export.
 const savingsBookBalance = computed(() =>
-  savingsBookBalanceOf(rows.value, savingsBookOpening.value ?? 0),
+  savingsBookOpening.value === null
+    ? new Map<string, number>()
+    : savingsBookBalanceOf(rows.value, savingsBookOpening.value),
 );
 
 // Saldo awal of the range: the balances after the last row before it.
@@ -531,23 +535,21 @@ async function refreshPage() {
                 }}
               </td>
               <td class="num-cell sheet-total">
-                {{
+                <template v-if="openingBank !== null">{{
                   formatSheetNumber(
-                    (openingBank ?? 0) +
-                      savingsBookTotals.in -
-                      savingsBookTotals.out,
+                    openingBank + savingsBookTotals.in - savingsBookTotals.out,
                   )
-                }}
+                }}</template>
               </td>
               <td class="num-cell sheet-total">
-                {{
+                <template v-if="openingBank !== null">{{
                   formatSheetNumber(
                     cashTotals.closing +
-                      (openingBank ?? 0) +
+                      openingBank +
                       savingsBookTotals.in -
                       savingsBookTotals.out,
                   )
-                }}
+                }}</template>
               </td>
               <td class="cash-book-table__actions"></td>
             </tr>
