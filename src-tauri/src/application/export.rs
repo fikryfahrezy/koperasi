@@ -419,12 +419,19 @@ fn cash_book_sheet(
 
     let mut row = 3;
     let mut last_date = "";
+    // Saldo Bank after each row of the year, also the ones the filter leaves
+    // out, so a filtered export shows the same balance as the page.
+    let mut bank = book.savings_book_opening_balance.unwrap_or_default();
 
     for item in book.rows.iter().filter(|item| {
-        item.transaction.status != TransactionStatus::Reversed
-            && !item.transaction.is_reversal
-            && filter.keeps(&item.transaction.id)
+        item.transaction.status != TransactionStatus::Reversed && !item.transaction.is_reversal
     }) {
+        bank += item.savings_book_in - item.savings_book_out;
+
+        if !filter.keeps(&item.transaction.id) {
+            continue;
+        }
+
         row += 1;
         border_row(&mut sheet, row, Style::Number);
 
@@ -459,7 +466,7 @@ fn cash_book_sheet(
                 .sub(Expr::cell(row, KELUAR))
                 .add(Expr::cell(row, MASUK));
 
-            sheet.formula(row, SALDO_BANK, &savings, Style::Number);
+            sheet.checked(row, SALDO_BANK, &savings, bank, Style::Number);
             let total = Expr::cell(row, SALDO).add(Expr::cell(row, SALDO_BANK));
             sheet.formula(row, JUMLAH_TOTAL, &total, Style::Number);
         }
@@ -496,6 +503,24 @@ fn cash_book_sheet(
         book.closing_balance,
         Style::TotalNumber,
     );
+
+    // Saldo Bank and Jumlah Total at the end of the year, as on the page.
+    if savings_book {
+        let closing_bank = Expr::cell(3, SALDO_BANK)
+            .sub(Expr::cell(total_row, KELUAR))
+            .add(Expr::cell(total_row, MASUK));
+
+        sheet.checked(
+            total_row,
+            SALDO_BANK,
+            &closing_bank,
+            bank,
+            Style::TotalNumber,
+        );
+
+        let total = Expr::cell(total_row, SALDO).add(Expr::cell(total_row, SALDO_BANK));
+        sheet.formula(total_row, JUMLAH_TOTAL, &total, Style::TotalNumber);
+    }
 
     sheet
 }

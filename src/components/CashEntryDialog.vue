@@ -113,6 +113,7 @@ const {
   loanForm,
   loanProvision,
   loanInstallment,
+  installmentValid,
   loanPreview,
   topUpLoans,
   loanPayoff,
@@ -666,6 +667,9 @@ defineExpose({ open: openModal });
               required
               @update:model-value="loanInstallment.edited = true"
             />
+            <p v-if="!installmentValid" class="field-hint" role="alert">
+              Angsuran pokok tidak boleh melebihi plafond pinjaman.
+            </p>
           </label>
           <label class="field">
             <span>Provisi</span>
