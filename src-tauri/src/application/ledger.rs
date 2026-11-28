@@ -12,7 +12,9 @@ use sqlx::{Row, SqlitePool};
 use super::ledger_report::{apply_loan_report_per_loan, apply_savings_report};
 use super::parameters::{incentive_rates, sitting_allowance};
 use crate::contracts::{LoanMonthDto, MonthlyLedgerDto, SavingsMonthDto};
-use crate::domain::{round_up_amount, ComponentType, InterestType, LoanType, SavingsAccountType};
+use crate::domain::{
+    round_shown_amount, ComponentType, InterestType, LoanType, SavingsAccountType,
+};
 
 macro_rules! col {
     ($row:expr, $column:literal) => {
@@ -86,16 +88,46 @@ fn date_period(value: &str) -> Option<String> {
     (value.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-').then(|| value[..7].to_string())
 }
 
+/// `scheduled_installment_of` without an Angsuran pokok typed for the loan.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn scheduled_installment(
+    plafond: i64,
+    tenor: i64,
+    annual_rate: f64,
+    interest_type: InterestType,
+    loan_type: Option<LoanType>,
+    due_period: Option<&str>,
+    period: &str,
+    opening: i64,
+) -> (i64, f64) {
+    scheduled_installment_of(
+        None,
+        plafond,
+        tenor,
+        annual_rate,
+        interest_type,
+        loan_type,
+        due_period,
+        period,
+        opening,
+    )
+}
+
 /// Scheduled principal and interest installments for a month with an `opening` balance,
 /// following PINJAMAN BULANAN:
-/// - Bulanan: principal = loan limit / term, rounded up to the nearest thousand.
-/// - Interest keeps its sen, as in the sheet; the ledger rounds up only what it
+/// - Bulanan: principal = the Angsuran pokok typed for the loan
+///   (`loans.principal_installment`, the Pokok of Kewajiban setor tiap bulan;
+///   0 for a loan that pays only interest each month), otherwise loan limit /
+///   term rounded up to the nearest thousand.
+/// - Interest keeps its sen, as in the sheet; the ledger rounds only what it
 ///   shows (see `get_monthly_ledger`).
 /// - Sementara: no principal installments; the whole balance falls due in the
 ///   jatuh tempo month.
 /// - After the jatuh tempo month nothing new falls due; what is unpaid stays in arrears.
 #[allow(clippy::too_many_arguments)]
-fn scheduled_installment(
+fn scheduled_installment_of(
+    typed_principal: Option<i64>,
     plafond: i64,
     tenor: i64,
     annual_rate: f64,
@@ -120,7 +152,7 @@ fn scheduled_installment(
             0
         }
     } else {
-        ((plafond + tenor * 1_000 - 1) / (tenor * 1_000)) * 1_000
+        typed_principal.unwrap_or_else(|| ((plafond + tenor * 1_000 - 1) / (tenor * 1_000)) * 1_000)
     };
 
     let interest_base = if interest_type == InterestType::Flat {
@@ -362,7 +394,8 @@ pub(crate) async fn get_monthly_ledger(
     let mut loans = Vec::new();
 
     for row in sqlx::query(
-        "SELECT id, plafond, rate_annual, tenor, interest_type, loan_type, due_date
+        "SELECT id, plafond, rate_annual, tenor, interest_type, loan_type, due_date,
+                principal_installment
          FROM loans
          WHERE company_id = ?",
     )
@@ -385,15 +418,17 @@ pub(crate) async fn get_monthly_ledger(
 
         let due_date: String = col!(row, "due_date");
         let due_period = date_period(&due_date);
+        let typed_principal: Option<i64> = col!(row, "principal_installment");
 
         let Some(first_period) = loan_first_period.get(&loan_id) else {
             continue;
         };
 
         // Interest arrears keep their sen from month to month, as the sheet
-        // does (e.g. DF = DC + DA*D/12); only the amounts shown are rounded up
-        // to a whole rupiah, so Tunggakan -30.000,12 shows as -30.000 and a
-        // Kewajiban of 160.146,50 as 160.147.
+        // does (e.g. DF = DC + DA*D/12); only the amounts shown are rounded to
+        // the nearest rupiah, as the sheet displays them: Tunggakan 0,40 shows
+        // as 0 (not 1), -30.000,12 as -30.000 and a Kewajiban of 160.146,50
+        // as 160.147.
         let (mut balance, mut arrears_principal, mut arrears_interest) = (0_i64, 0_i64, 0.0_f64);
 
         for period in timeline.iter().filter(|period| *period >= first_period) {
@@ -404,7 +439,8 @@ pub(crate) async fn get_monthly_ledger(
 
             let opening = balance + month.opening;
 
-            let (scheduled_principal, scheduled_interest) = scheduled_installment(
+            let (scheduled_principal, scheduled_interest) = scheduled_installment_of(
+                typed_principal,
                 plafond,
                 tenor,
                 rate,
@@ -430,16 +466,19 @@ pub(crate) async fn get_monthly_ledger(
             if balance <= 0 {
                 // A paid-off loan (e.g. settled early by suplesi) owes nothing more:
                 // the installments it paid ahead are not a negative Tunggakan, and
-                // the sheet leaves its Tunggakan at 0. Unpaid interest still shows.
+                // the month's interest left unpaid at payoff is not carried either.
+                // The sheet leaves both Tunggakan pokok and bunga at 0 once the
+                // Saldo Posisi is 0.
                 arrears_principal = 0;
-                arrears_interest = arrears_interest.max(0.0);
+                arrears_interest = 0.0;
             }
 
             if period.starts_with(&year_prefix) {
                 // Next month's installment, for "Kewajiban s/d bulan depan".
                 let (next_scheduled_principal, next_scheduled_interest) = next_period(period)
                     .map(|next| {
-                        scheduled_installment(
+                        scheduled_installment_of(
+                            typed_principal,
                             plafond,
                             tenor,
                             rate,
@@ -463,16 +502,18 @@ pub(crate) async fn get_monthly_ledger(
                     provision: month.provision,
                     scheduled_principal,
                     // Shown so that Tunggakan bulan lalu + this = Kewajiban s/d,
-                    // each rounded up, as the page and the export add them.
-                    scheduled_interest: round_up_amount(due_interest)
-                        - round_up_amount(prior_arrears_interest),
+                    // each rounded, as the page and the export add them.
+                    scheduled_interest: round_shown_amount(due_interest)
+                        - round_shown_amount(prior_arrears_interest),
                     prior_arrears_principal,
-                    prior_arrears_interest: round_up_amount(prior_arrears_interest),
+                    prior_arrears_interest: round_shown_amount(prior_arrears_interest),
                     arrears_principal,
-                    arrears_interest: round_up_amount(arrears_interest),
+                    arrears_interest: round_shown_amount(arrears_interest),
                     closing_balance: balance,
                     next_due_principal: arrears_principal + next_scheduled_principal,
-                    next_due_interest: round_up_amount(arrears_interest + next_scheduled_interest),
+                    next_due_interest: round_shown_amount(
+                        arrears_interest + next_scheduled_interest,
+                    ),
                     ..Default::default()
                 });
             }
@@ -598,6 +639,26 @@ mod tests {
         assert_eq!(temporary("2026-02"), (0, 100_000.0));
         assert_eq!(temporary("2026-04"), (5_000_000, 100_000.0));
         assert_eq!(temporary("2026-05"), (0, 0.0));
+
+        // A typed Angsuran pokok replaces plafond / tenor: unrounded, or 0 for
+        // a loan that pays only interest.
+        let typed = |principal, opening| {
+            scheduled_installment_of(
+                Some(principal),
+                78_195_000,
+                60,
+                12.0,
+                InterestType::Flat,
+                Some(LoanType::Monthly),
+                Some("2029-10"),
+                "2026-01",
+                opening,
+            )
+        };
+
+        assert_eq!(typed(1_303_250, 78_135_000), (1_303_250, 781_950.0));
+        assert_eq!(typed(0, 78_135_000), (0, 781_950.0));
+        assert_eq!(typed(1_303_250, 1_000_000), (1_000_000, 781_950.0));
     }
 
     #[test]
@@ -823,7 +884,9 @@ mod tests {
 
             assert_eq!(february.closing_balance, 0);
             assert_eq!(february.arrears_principal, 0);
-            assert!(february.arrears_interest >= 0);
+            // The payoff paid no interest for February; it is not left as Tunggakan.
+            assert_eq!(february.arrears_interest, 0);
+            assert_eq!(february.next_due_interest, 0);
             // Kewajiban s/d Februari is still one month's arrears plus this month's
             // installment, not inflated by the early payoff.
             assert_eq!(february.prior_arrears_principal, 0);

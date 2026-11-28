@@ -3,6 +3,7 @@
 import {
   InterestType,
   type Loan,
+  principalInstallmentOf,
   roundUpInterest,
   SavingsAccountType,
 } from "./store/koperasi";
@@ -16,10 +17,7 @@ export const borrowerKey = (name: string) =>
  * fill in the principal. */
 export function installmentOf(loan: Loan) {
   return {
-    principal: Math.min(
-      Math.ceil(loan.plafond / loan.tenor / 1000) * 1000,
-      loan.balance,
-    ),
+    principal: Math.min(principalInstallmentOf(loan), loan.balance),
     interest: roundUpInterest(
       ((loan.interestType === InterestType.Flat ? loan.plafond : loan.balance) *
         loan.rate) /

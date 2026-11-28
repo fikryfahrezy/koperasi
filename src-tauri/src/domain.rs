@@ -316,6 +316,16 @@ pub(crate) fn round_up_amount(value: f64) -> i64 {
     ((value / INTEREST_ROUNDING as f64 - 1e-6).ceil() as i64) * INTEREST_ROUNDING
 }
 
+/// Rounds an amount that may carry sen to a whole rupiah the way the sheet
+/// shows it (Excel's `#,##0` rounds to the nearest rupiah, not up), so an
+/// interest arrears of 0,40 shows as 0 and a Kewajiban of 139.601,04 as
+/// 139.601, while 160.146,50 still shows as 160.147. A tie below zero goes up
+/// (-0,50 -> 0), so paying a rounded-up 160.147 leaves no -1 Tunggakan.
+pub(crate) fn round_shown_amount(value: f64) -> i64 {
+    // Excel shows 160146.49999999994 as 160.147 (15 significant digits).
+    (value + 0.5 + 1e-6).floor() as i64
+}
+
 pub(crate) fn calculate_rate_amount(amount: i64, rate: f64) -> Result<i64, String> {
     let value = amount as f64 * rate;
 
@@ -483,6 +493,20 @@ mod tests {
         assert_eq!(round_up_amount(160_146.5 - 160_147.0), 0);
         assert_eq!(round_up_amount(52_500.000_000_01), 52_500);
         assert_eq!(round_up_interest(-0.5), 0);
+    }
+
+    #[test]
+    fn rounds_shown_amounts_to_nearest_rupiah() {
+        assert_eq!(round_shown_amount(-30_000.12 + 190_146.62), 160_147);
+        assert_eq!(round_shown_amount(160_146.499_999_999_94), 160_147);
+        assert_eq!(round_shown_amount(-30_000.12), -30_000);
+        assert_eq!(round_shown_amount(160_146.5 - 160_147.0), 0);
+        assert_eq!(round_shown_amount(52_500.000_000_01), 52_500);
+        // Sen left in Tunggakan bunga show as 0, as in the sheet, not as 1.
+        assert_eq!(round_shown_amount(0.399_999_999_994), 0);
+        assert_eq!(round_shown_amount(-0.32), 0);
+        assert_eq!(round_shown_amount(139_601.04), 139_601);
+        assert_eq!(round_shown_amount(-643_084.22), -643_084);
     }
 
     #[test]

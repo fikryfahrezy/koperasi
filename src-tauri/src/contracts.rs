@@ -62,6 +62,9 @@ pub(crate) struct LoanDto {
     pub(crate) guarantee: String,
     /// Rekomendasi; empty when nobody is recorded.
     pub(crate) recommender: String,
+    /// Angsuran pokok per bulan typed for the loan; empty uses plafond / tenor
+    /// rounded up to thousands.
+    pub(crate) principal_installment: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -188,6 +191,10 @@ pub(crate) struct CreateLoanInput {
     /// Provision fee typed by the user; empty uses the Provisi parameter rate.
     #[serde(default)]
     pub(crate) provision: Option<i64>,
+    /// Angsuran pokok per bulan typed by the user (0 for interest only); empty
+    /// uses plafond / tenor rounded up to thousands.
+    #[serde(default)]
+    pub(crate) principal_installment: Option<i64>,
     /// Suplesi: the member's running loans paid off from this loan, each with
     /// its full remaining principal and the interest still due.
     #[serde(default)]

@@ -281,7 +281,8 @@ async fn snapshot(company_id: &str, pool: &SqlitePool) -> Result<AppSnapshot, St
              l.realization_date,
              l.due_date,
              l.guarantee,
-             COALESCE(l.recommender, '') recommender
+             COALESCE(l.recommender, '') recommender,
+             l.principal_installment
          FROM loans l
          JOIN loan_balances b ON b.company_id = l.company_id AND b.loan_id = l.id
          WHERE l.company_id = ?
@@ -319,6 +320,7 @@ async fn snapshot(company_id: &str, pool: &SqlitePool) -> Result<AppSnapshot, St
             due_date: try_column!(row, "due_date"),
             guarantee: try_column!(row, "guarantee"),
             recommender: try_column!(row, "recommender"),
+            principal_installment: try_column!(row, "principal_installment"),
         })
     })
     .collect::<Result<Vec<_>, _>>()?;

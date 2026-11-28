@@ -391,6 +391,7 @@ mod tests {
                     guarantee: String::new(),
                     recommender: String::new(),
                     provision: None,
+                    principal_installment: None,
                     payoffs: Vec::new(),
                     description: String::new(),
                     disbursement: DisbursementInput {
@@ -456,6 +457,7 @@ mod tests {
                 guarantee: String::new(),
                 recommender: String::new(),
                 provision: None,
+                principal_installment: None,
                 payoffs: Vec::new(),
                 description: String::new(),
                 disbursement: DisbursementInput {
@@ -571,6 +573,7 @@ mod tests {
                     guarantee: String::new(),
                     recommender: String::new(),
                     provision: None,
+                    principal_installment: None,
                     payoffs: Vec::new(),
                     description: String::new(),
                     disbursement: DisbursementInput {
@@ -1196,6 +1199,7 @@ mod tests {
                     guarantee: String::new(),
                     recommender: String::new(),
                     provision: None,
+                    principal_installment: None,
                     payoffs: Vec::new(),
                     description: String::new(),
                     disbursement: DisbursementInput {
@@ -1257,6 +1261,7 @@ mod tests {
                 guarantee: String::new(),
                 recommender: String::new(),
                 provision: None,
+                principal_installment: None,
                 payoffs,
                 description: String::new(),
                 disbursement: DisbursementInput {
@@ -1619,6 +1624,7 @@ mod tests {
                     guarantee: String::new(),
                     recommender: String::new(),
                     provision: None,
+                    principal_installment: None,
                     payoffs: Vec::new(),
                     description: String::new(),
                     disbursement: DisbursementInput {

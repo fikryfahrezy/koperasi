@@ -135,6 +135,13 @@ pub(crate) async fn create_loan(
         return Err("Provisi harus antara nol dan plafond pinjaman.".into());
     }
 
+    if input
+        .principal_installment
+        .is_some_and(|principal| principal < 0 || principal > input.plafond)
+    {
+        return Err("Angsuran pokok harus antara nol dan plafond pinjaman.".into());
+    }
+
     let loan_group = LoanGroup::try_from(input.loan_group.as_str())?;
     let loan_type = LoanType::try_from(input.loan_type.as_str())?;
 
@@ -265,14 +272,23 @@ pub(crate) async fn create_loan(
 
     let due_date = add_months(&disbursement.business_date, input.tenor)?;
 
+    // Stored only where it differs from plafond / tenor rounded up to
+    // thousands, so the loan keeps following that rule otherwise.
+    let computed_installment =
+        calculate_loan(input.plafond, input.tenor, 0.0, 0.0)?.principal_installment;
+    let principal_installment = input
+        .principal_installment
+        .filter(|principal| loan_type != LoanType::Temporary && *principal != computed_installment);
+
     let id = timestamp_id("LOAN");
 
     sqlx::query(
         "INSERT INTO loans (
              id, company_id, loan_group, member_id, member_name, plafond, rate_annual, tenor,
-             interest_type, loan_type, guarantee, recommender, realization_date, due_date
+             interest_type, loan_type, guarantee, recommender, realization_date, due_date,
+             principal_installment
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(company_id)
@@ -288,6 +304,7 @@ pub(crate) async fn create_loan(
     .bind(input.recommender.trim())
     .bind(&disbursement.business_date)
     .bind(&due_date)
+    .bind(principal_installment)
     .execute(&mut *db)
     .await
     .map_err(|error| error.to_string())?;
@@ -384,7 +401,7 @@ pub(crate) async fn create_loan(
         AuditEntityType::Loan,
         &id,
         AuditAction::Disbursed,
-        serde_json::json!({"loanGroup": loan_group.as_str(), "memberId": member_id, "plafond": input.plafond, "tenor": input.tenor, "interestType": interest_type.as_str(), "loanType": loan_type.as_str(), "provision": provision, "dueDate": due_date, "channel": channel.as_str(), "payoffs": input.payoffs.iter().map(|payoff| serde_json::json!({"loanId": payoff.loan_id, "principal": payoff.principal, "interest": payoff.interest})).collect::<Vec<_>>()}),
+        serde_json::json!({"loanGroup": loan_group.as_str(), "memberId": member_id, "plafond": input.plafond, "tenor": input.tenor, "interestType": interest_type.as_str(), "loanType": loan_type.as_str(), "provision": provision, "principalInstallment": principal_installment, "dueDate": due_date, "channel": channel.as_str(), "payoffs": input.payoffs.iter().map(|payoff| serde_json::json!({"loanId": payoff.loan_id, "principal": payoff.principal, "interest": payoff.interest})).collect::<Vec<_>>()}),
     )
     .await?;
 
