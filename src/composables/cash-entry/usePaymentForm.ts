@@ -209,8 +209,8 @@ export function usePaymentForm(
   }
 
   /** A payment that pays off the loan's principal but not exactly its interest
-   * due leaves interest arrears on a paid-off loan; warn, but still allow it
-   * (the interest may be waived). */
+   * due; warn, but still allow it (the interest may be waived). The shortfall
+   * is not carried as Tunggakan once the loan is paid off, as in the sheet. */
   function payoffInterestWarning(
     loan: Loan,
     principal: number,

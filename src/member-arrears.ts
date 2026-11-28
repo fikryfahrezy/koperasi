@@ -39,14 +39,12 @@ export function arrearsPeriodOf(periods: readonly string[], current: string) {
   return past.length ? past.reduce((a, b) => (a > b ? a : b)) : "";
 }
 
-/** Whether a loan month's arrears of `part` count. A paid-off loan has no
- * principal arrears, as in the sheet: an early payoff reads as a large
- * "lebih bayar" that hides other loans' arrears. Interest it still owes
- * stays, so a payoff short on interest is not lost. */
-function countsArrears(row: LoanMonth, part: ArrearsPart) {
-  return (
-    row.closingBalance > 0 || (part === "Interest" && row.arrearsInterest > 0)
-  );
+/** Whether a loan month's arrears count. A paid-off loan has no arrears, as
+ * in the sheet: an early payoff reads as a large "lebih bayar" that hides
+ * other loans' arrears, and interest left unpaid at payoff is not carried
+ * (the ledger already leaves both at 0 once the balance is 0). */
+function countsArrears(row: LoanMonth) {
+  return row.closingBalance > 0;
 }
 
 const rowsOf = (ledger: ArrearsLedger, loan: Loan) =>
@@ -69,7 +67,7 @@ function unpaidMonths(
     const latest = rows.find((row) => row.period === ledger.period);
 
     let remaining =
-      latest && countsArrears(latest, part) ? latest[`arrears${part}`] : 0;
+      latest && countsArrears(latest) ? latest[`arrears${part}`] : 0;
 
     for (let i = rows.length - 1; i >= 0 && remaining > 0; i--) {
       const unpaid = Math.min(rows[i][`scheduled${part}`], remaining);
@@ -123,7 +121,7 @@ export function arrearsOf(
 
   const part = (label: string, key: ArrearsPart) => {
     const amount = latest
-      .filter((row) => countsArrears(row, key))
+      .filter((row) => countsArrears(row))
       .reduce((sum, row) => sum + row[`arrears${key}`], 0);
 
     return {

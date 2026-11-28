@@ -275,13 +275,13 @@ pub(crate) fn sheet_workbook(input: &SheetInput) -> Result<Vec<u8>, String> {
 
 // --- Buku Kas ---------------------------------------------------------------
 
-/// Expense columns of TAHUN 2026 (L–W): the Buku Kas categories after the cash transfers.
+/// Expense columns of TAHUN 2026 (M–X): the Buku Kas categories after the cash transfers.
 fn expense_columns() -> impl Iterator<Item = (u32, &'static str, &'static str)> {
     CASH_CATEGORIES
         .iter()
         .skip(3)
         .enumerate()
-        .map(|(index, (kind, label))| (12 + index as u32, kind.as_str(), *label))
+        .map(|(index, (kind, label))| (13 + index as u32, kind.as_str(), *label))
 }
 
 /// Amount of each expense category per transaction of the year.
@@ -321,7 +321,8 @@ async fn cash_book_expenses(
 }
 
 /// TAHUN 2026: Tanggal, Uraian, Bukti, Kode, Debet, Kredit, Jumlah Saldo Kas
-/// (`=G3-E4+F4`), Keterangan, KAS BUKU TABUNGAN (Keluar, Masuk), Kas + Tabungan
+/// (`=G3-E4+F4`), Keterangan, KAS BUKU TABUNGAN (Keluar, Masuk), Saldo Bank
+/// (`=K3-I4+J4`, the savings book only), Jumlah Total (`=G4+K4`)
 /// and the expense columns. Deleted (reversed) rows are left out, as on the page.
 fn cash_book_sheet(
     book: &CashBookDto,
@@ -333,8 +334,9 @@ fn cash_book_sheet(
     const SALDO: u32 = 7;
     const KELUAR: u32 = 9;
     const MASUK: u32 = 10;
-    const KAS_TABUNGAN: u32 = 11;
-    let last_col = 11 + expense_columns().count() as u32;
+    const SALDO_BANK: u32 = 11;
+    const JUMLAH_TOTAL: u32 = 12;
+    let last_col = JUMLAH_TOTAL + expense_columns().count() as u32;
 
     let mut sheet = Sheet::new(&format!("TAHUN {}", book.year));
     sheet.header((1, 1), (2, 1), "Tanggal");
@@ -349,7 +351,8 @@ fn cash_book_sheet(
     sheet.header((1, KELUAR), (1, MASUK), "KAS BUKU TABUNGAN");
     sheet.header((2, KELUAR), (2, KELUAR), "Keluar");
     sheet.header((2, MASUK), (2, MASUK), "Masuk");
-    sheet.header((1, KAS_TABUNGAN), (2, KAS_TABUNGAN), "Kas + Tabungan");
+    sheet.header((1, SALDO_BANK), (2, SALDO_BANK), "Saldo Bank");
+    sheet.header((1, JUMLAH_TOTAL), (2, JUMLAH_TOTAL), "Jumlah Total");
 
     for (col, _, label) in expense_columns() {
         sheet.header((1, col), (2, col), label);
@@ -368,6 +371,7 @@ fn cash_book_sheet(
         (9, 14.0),
         (10, 14.0),
         (11, 16.0),
+        (12, 16.0),
     ] {
         sheet.width(col, width);
     }
@@ -404,10 +408,13 @@ fn cash_book_sheet(
 
     sheet.number(3, SALDO, book.opening_balance as f64, Style::TotalNumber);
 
+    let savings_book = book.savings_book_opening_balance.is_some();
+
     if let Some(opening) = book.savings_book_opening_balance {
         sheet.number(3, MASUK, opening as f64, Style::TotalNumber);
-        let total = Expr::cell(3, SALDO).add(Expr::cell(3, MASUK));
-        sheet.formula(3, KAS_TABUNGAN, &total, Style::TotalNumber);
+        sheet.formula(3, SALDO_BANK, &Expr::cell(3, MASUK), Style::TotalNumber);
+        let total = Expr::cell(3, SALDO).add(Expr::cell(3, SALDO_BANK));
+        sheet.formula(3, JUMLAH_TOTAL, &total, Style::TotalNumber);
     }
 
     let mut row = 3;
@@ -446,6 +453,16 @@ fn cash_book_sheet(
         sheet.checked(row, SALDO, &balance, item.balance, Style::Number);
         sheet.amount(row, KELUAR, item.savings_book_out, Style::Number);
         sheet.amount(row, MASUK, item.savings_book_in, Style::Number);
+
+        if savings_book {
+            let savings = Expr::cell(row - 1, SALDO_BANK)
+                .sub(Expr::cell(row, KELUAR))
+                .add(Expr::cell(row, MASUK));
+
+            sheet.formula(row, SALDO_BANK, &savings, Style::Number);
+            let total = Expr::cell(row, SALDO).add(Expr::cell(row, SALDO_BANK));
+            sheet.formula(row, JUMLAH_TOTAL, &total, Style::Number);
+        }
 
         for (col, kind, _) in expense_columns() {
             if let Some(amount) = expenses.get(&(transaction.id.clone(), kind.to_string())) {
@@ -1392,8 +1409,11 @@ fn loan_row(
 
     sheet.number(row, TENOR, loan.tenor as f64, Style::Integer);
 
-    // Kewajiban setor tiap bulan, as in the sheet (L, M, N).
-    if loan.tenor > 0 {
+    // Kewajiban setor tiap bulan, as in the sheet (L, M, N); an Angsuran
+    // pokok typed for the loan is written as it is.
+    if let Some(principal) = loan.principal_installment {
+        sheet.amount(row, INSTALLMENT, principal, Style::Number);
+    } else if loan.tenor > 0 {
         let principal = Expr::cell(row, PLAFOND)
             .div(Expr::cell(row, TENOR))
             .round_up(-3);

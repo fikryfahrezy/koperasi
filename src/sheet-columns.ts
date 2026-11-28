@@ -21,8 +21,8 @@ const range = (first: number, count: number) =>
 
 const monthOf = (period: string) => Number(period.slice(5, 7));
 
-/** TAHUN 2026: Tanggal, Uraian, Debet, Kredit, Saldo, Keluar, Masuk, Kas + Tabungan. */
-export const cashBookLetters = letters([1, 2, 5, 6, 7, 9, 10, 11]);
+/** TAHUN 2026: Tanggal, Uraian, Debet, Kredit, Saldo, Keluar, Masuk, Saldo Bank, Jumlah Total. */
+export const cashBookLetters = letters([1, 2, 5, 6, 7, 9, 10, 11, 12]);
 
 /** PINJAMAN BULANAN: No, Nama, Plafond, Bunga (2), PG/TN, Jenis, Realisasi, Jatuh Tempo, Jangka Waktu. */
 export const loanLeadingLetters = letters(range(1, 10));

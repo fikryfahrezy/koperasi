@@ -299,6 +299,9 @@ export interface Loan {
   guarantee: string;
   /** Rekomendasi; empty when nobody is recorded. */
   recommender: string;
+  /** Angsuran pokok / bulan typed for the loan; null uses plafond / tenor
+   * rounded up to thousands (`principalInstallmentOf`). */
+  principalInstallment: number | null;
 }
 
 export interface SavingsMonth {
@@ -509,6 +512,9 @@ interface CreateLoanInput {
   annualRate?: number | null;
   /** Typed provision fee; omitted uses the Provisi parameter rate. */
   provision?: number;
+  /** Typed Angsuran pokok / bulan (0 pays only interest); null or omitted
+   * uses plafond / tenor rounded up to thousands. */
+  principalInstallment?: number | null;
   /** Suplesi: old loans paid off from this loan (full principal + interest). */
   payoffs?: { loanId: string; principal: number; interest: number }[];
   /** Uraian typed by the user; empty uses the generated text. */
@@ -1661,6 +1667,14 @@ const monthNames = [
  * `round_up_interest`. */
 export const roundUpInterest = (value: number) =>
   Math.max(0, Math.ceil(value - 1e-9));
+
+/** Angsuran pokok / bulan of a loan: the one typed for it, otherwise
+ * ROUNDUP(plafond / jangka waktu, -3) as in PINJAMAN BULANAN. */
+export const principalInstallmentOf = (
+  loan: Pick<Loan, "plafond" | "tenor" | "principalInstallment">,
+) =>
+  loan.principalInstallment ??
+  (loan.tenor > 0 ? Math.ceil(loan.plafond / loan.tenor / 1000) * 1000 : 0);
 
 /** "2026-09" -> "September 2026". */
 export function formatPeriod(period: string) {

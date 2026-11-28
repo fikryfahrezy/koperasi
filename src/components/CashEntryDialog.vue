@@ -38,6 +38,7 @@ import {
   formatLoanLabel,
   formatSheetNumber,
   LoanGroup,
+  LoanType,
   todayIso,
   TransactionDirection,
   useKoperasiStore,
@@ -111,6 +112,7 @@ const loan = useLoanForm(pageState);
 const {
   loanForm,
   loanProvision,
+  loanInstallment,
   loanPreview,
   topUpLoans,
   loanPayoff,
@@ -655,6 +657,28 @@ defineExpose({ open: openModal });
           </label>
         </div>
         <div class="field-row">
+          <label v-if="loanForm.loanType === LoanType.Monthly" class="field">
+            <span>Angsuran pokok / bulan</span>
+            <RupiahInput
+              v-model="loanInstallment.amount"
+              :min="0"
+              aria-label="Angsuran pokok per bulan dalam Rupiah"
+              required
+              @update:model-value="loanInstallment.edited = true"
+            />
+          </label>
+          <label class="field">
+            <span>Provisi</span>
+            <RupiahInput
+              v-model="loanProvision.amount"
+              :min="0"
+              aria-label="Provisi dalam Rupiah"
+              required
+              @update:model-value="loanProvision.edited = true"
+            />
+          </label>
+        </div>
+        <div class="field-row">
           <label class="field">
             <span>Jenis bunga</span>
             <UiSelect
@@ -677,18 +701,6 @@ defineExpose({ open: openModal });
             />
           </label>
         </div>
-        <div class="field-row">
-          <label class="field">
-            <span>Provisi</span>
-            <RupiahInput
-              v-model="loanProvision.amount"
-              :min="0"
-              aria-label="Provisi dalam Rupiah"
-              required
-              @update:model-value="loanProvision.edited = true"
-            />
-          </label>
-        </div>
         <div class="calculation-preview">
           <div class="calculation-preview__title">
             <Calculator :size="19" />
@@ -706,7 +718,13 @@ defineExpose({ open: openModal });
             <div>
               <dt>Angsuran pokok / bulan</dt>
               <dd>
-                {{ formatCurrency(loanPreview?.principalInstallment ?? 0) }}
+                {{
+                  formatCurrency(
+                    loanForm.loanType === LoanType.Monthly
+                      ? loanInstallment.amount
+                      : 0,
+                  )
+                }}
               </dd>
             </div>
             <div>

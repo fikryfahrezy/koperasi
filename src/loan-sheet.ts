@@ -6,15 +6,15 @@ import {
   LoanGroup,
   type LoanMonth,
   matchesMember,
+  principalInstallmentOf,
   roundUpInterest,
 } from "./store/koperasi";
 
 /** Kewajiban setor tiap bulan (kolom L–N): the loan's fixed installment, as
- * the export writes it: ROUNDUP(plafond/jangka waktu,-3) and
- * ROUNDUP(plafond*bunga/12,0). */
+ * the export writes it: the Angsuran pokok typed for the loan or
+ * ROUNDUP(plafond/jangka waktu,-3), and ROUNDUP(plafond*bunga/12,0). */
 export function fixedInstallment(loan: Loan) {
-  const principal =
-    loan.tenor > 0 ? Math.ceil(loan.plafond / loan.tenor / 1000) * 1000 : 0;
+  const principal = principalInstallmentOf(loan);
 
   const interest = roundUpInterest((loan.plafond * loan.rate) / 100 / 12);
   return { principal, interest };

@@ -136,22 +136,23 @@ export function savingsBookTotalsOf(rows: readonly CashBookRow[]) {
 }
 
 /**
- * KAS + TABUNGAN per row: Saldo Kas after the row plus the Kas Buku Tabungan
- * balance so far (opening + Masuk − Keluar). The bank part is an estimate, as
- * on the Neraca: money that reaches the bank outside Buku Kas is not in it.
+ * SALDO BANK per row: the Kas Buku Tabungan balance so far (opening +
+ * Masuk − Keluar), without the cash; JUMLAH TOTAL adds it to Saldo Kas. It is
+ * an estimate, as on the Neraca: money that reaches the bank outside Buku Kas
+ * is not in it.
  */
-export function cashPlusSavingsOf(
+export function savingsBookBalanceOf(
   rows: readonly CashBookRow[],
   savingsBookOpening: number,
 ) {
-  const totals = new Map<string, number>();
+  const balances = new Map<string, number>();
   let bank = savingsBookOpening;
 
   for (const row of rows) {
     if (isExcluded(row)) continue;
     bank += row.savingsBookIn - row.savingsBookOut;
-    totals.set(row.id, row.balance + bank);
+    balances.set(row.id, bank);
   }
 
-  return totals;
+  return balances;
 }

@@ -16,7 +16,7 @@ import {
   matchesSearch,
   plainWords,
   savingsBookTotalsOf,
-  cashPlusSavingsOf,
+  savingsBookBalanceOf,
 } from "../cash-book-rows";
 
 import {
@@ -179,15 +179,16 @@ const showDate = (index: number) =>
     filteredRows.value[index].businessDate;
 
 // KAS BUKU TABUNGAN (the bank savings book), as on the sheet: Keluar = Tambahan
-// Kas dari Tabungan, Masuk = the opening balance and Transfer ke Tabungan. The last column is
-// cash + bank after each row; the bank part is an estimate, since the bank also
-// receives money that never passes through Buku Kas.
+// Kas dari Tabungan, Masuk = the opening balance and Transfer ke Tabungan. Saldo Bank is
+// the savings book balance after each row and Jumlah Total adds Saldo Kas, as on the
+// sheet; the bank part is an estimate, since the bank also receives money that never
+// passes through Buku Kas.
 const savingsBookOpening = computed(
   () => cashBook.value?.savingsBookOpeningBalance ?? null,
 );
 
-const cashPlusSavings = computed(() =>
-  cashPlusSavingsOf(rows.value, savingsBookOpening.value ?? 0),
+const savingsBookBalance = computed(() =>
+  savingsBookBalanceOf(rows.value, savingsBookOpening.value ?? 0),
 );
 
 // Saldo awal of the range: the balances after the last row before it.
@@ -364,7 +365,8 @@ async function refreshPage() {
               <th colspan="2" class="sheet-group">Mutasi</th>
               <th rowspan="2" class="sheet-total">Jumlah Saldo Kas</th>
               <th colspan="2" class="sheet-group">KAS BUKU TABUNGAN</th>
-              <th rowspan="2" class="sheet-total">Kas + Tabungan</th>
+              <th rowspan="2" class="sheet-total">Saldo Bank</th>
+              <th rowspan="2" class="sheet-total">Jumlah Total</th>
               <th
                 rowspan="2"
                 class="cash-book-table__actions"
@@ -397,6 +399,11 @@ async function refreshPage() {
               </td>
               <td></td>
               <td class="num-cell">
+                <strong v-if="openingBank !== null">{{
+                  formatSheetNumber(openingBank)
+                }}</strong>
+              </td>
+              <td class="num-cell sheet-total">
                 <strong v-if="openingBank !== null">{{
                   formatSheetNumber(openingBank)
                 }}</strong>
@@ -452,8 +459,17 @@ async function refreshPage() {
               </td>
               <td class="num-cell sheet-total">
                 {{
-                  cashPlusSavings.has(item.id)
-                    ? formatSheetNumber(cashPlusSavings.get(item.id)!)
+                  savingsBookBalance.has(item.id)
+                    ? formatSheetNumber(savingsBookBalance.get(item.id)!)
+                    : ""
+                }}
+              </td>
+              <td class="num-cell sheet-total">
+                {{
+                  savingsBookBalance.has(item.id)
+                    ? formatSheetNumber(
+                        item.balance + savingsBookBalance.get(item.id)!,
+                      )
                     : ""
                 }}
               </td>
@@ -481,7 +497,7 @@ async function refreshPage() {
                 !loadingBook && debouncedQuery.trim() && !filteredRows.length
               "
             >
-              <td colspan="9">
+              <td colspan="10">
                 Tidak ada transaksi yang cocok dengan pencarian.
               </td>
             </tr>
@@ -512,6 +528,15 @@ async function refreshPage() {
               <td class="num-cell">
                 {{
                   formatSheetNumber((openingBank ?? 0) + savingsBookTotals.in)
+                }}
+              </td>
+              <td class="num-cell sheet-total">
+                {{
+                  formatSheetNumber(
+                    (openingBank ?? 0) +
+                      savingsBookTotals.in -
+                      savingsBookTotals.out,
+                  )
                 }}
               </td>
               <td class="num-cell sheet-total">

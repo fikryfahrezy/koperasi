@@ -62,6 +62,14 @@ export function useLoanForm(pageState: WorkspacePageState) {
     edited: false,
   }));
 
+  // Angsuran pokok / bulan follows plafond / tenor (the preview) until the
+  // user types their own: 0 for a loan that pays only interest, or an
+  // installment that is not rounded up to thousands.
+  const loanInstallment = pageState.field("loanInstallment", () => ({
+    amount: 0,
+    edited: false,
+  }));
+
   // Suplesi: the member's running loans this new loan pays off, with the
   // interest still due on each.
   const loanPayoffs = pageState.field(
@@ -170,6 +178,14 @@ export function useLoanForm(pageState: WorkspacePageState) {
     () => loanAnnualRate.value >= 0 && loanAnnualRate.value <= 100,
   );
 
+  const installmentValid = computed(
+    () =>
+      loanForm.value.loanType !== LoanType.Monthly ||
+      (Number.isFinite(loanInstallment.value.amount) &&
+        loanInstallment.value.amount >= 0 &&
+        loanInstallment.value.amount <= loanForm.value.plafond),
+  );
+
   /** Provisi at the parameter rate. A suplesi charges it on the new money
    * only, as in the sheet: plafond minus what pays off the old loans. */
   function rateProvision(preview: LoanPreview | null) {
@@ -212,6 +228,10 @@ export function useLoanForm(pageState: WorkspacePageState) {
 
         if (!provision.value.edited)
           provision.value.amount = rateProvision(result);
+
+        const installment = loanInstallment.forTab(pageState.tabId.value);
+        if (!installment.value.edited)
+          installment.value.amount = result.principalInstallment;
       } catch {
         if (!cancelled) target.value = null;
       }
@@ -223,6 +243,13 @@ export function useLoanForm(pageState: WorkspacePageState) {
     () => loanForm.value.plafond,
     () => {
       loanProvision.value.edited = false;
+    },
+  );
+
+  watch(
+    () => [loanForm.value.plafond, loanForm.value.tenor],
+    () => {
+      loanInstallment.value.edited = false;
     },
   );
 
@@ -246,6 +273,7 @@ export function useLoanForm(pageState: WorkspacePageState) {
   function reset() {
     Object.assign(loanForm.value, emptyLoan());
     Object.assign(loanProvision.value, { amount: 0, edited: false });
+    Object.assign(loanInstallment.value, { amount: 0, edited: false });
     loanPayoffs.value = {};
   }
 
@@ -265,6 +293,7 @@ export function useLoanForm(pageState: WorkspacePageState) {
       !tenor ||
       tenor <= 0 ||
       !Number.isFinite(loanProvision.value.amount) ||
+      !installmentValid.value ||
       !annualRateValid.value ||
       exceedsTopUpPlafond.value
     )
@@ -275,6 +304,12 @@ export function useLoanForm(pageState: WorkspacePageState) {
         ...form,
         tenor,
         provision: loanProvision.value.amount,
+        // Sementara pays the whole balance at jatuh tempo; only a typed
+        // installment of a Bulanan loan is stored.
+        principalInstallment:
+          form.loanType === LoanType.Monthly && loanInstallment.value.edited
+            ? loanInstallment.value.amount
+            : null,
         memberId: isMember ? form.memberId : "",
         borrowerName: form.borrowerName.trim(),
         payoffs: selectedPayoffs.value,
@@ -287,6 +322,7 @@ export function useLoanForm(pageState: WorkspacePageState) {
   return {
     loanForm,
     loanProvision,
+    loanInstallment,
     loanPreview,
     topUpLoans,
     loanPayoff,
