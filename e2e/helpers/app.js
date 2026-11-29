@@ -179,9 +179,11 @@ export async function createLoan(name, nonMember = false) {
     .$('input[aria-label="Plafond pinjaman dalam Rupiah"]')
     .setValue("1200000");
   await modal.$('input[aria-label="Jangka waktu dalam bulan"]').setValue("12");
+  // Sementara pays the whole balance at jatuh tempo, so it has no monthly
+  // installment; a Bulanan loan splits the plafond over the tenor.
   await expect(
     modal.$(".calculation-preview dl div:first-child dd"),
-  ).toHaveText(/100\.000/);
+  ).toHaveText(nonMember ? /^Rp\s*0$/ : /100\.000/);
   // Wait for the async preview before overriding the provision.
   await expect(modal.$('input[aria-label="Provisi dalam Rupiah"]')).toHaveValue(
     /12\.000/,
