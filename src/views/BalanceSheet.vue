@@ -93,6 +93,7 @@ const {
   addPos,
   removePos,
   savingChanges,
+  saveError,
   saveChanges,
   discardChanges,
 } = useBalanceSheetDrafts({
@@ -429,7 +430,12 @@ const exportSheet = () => {
           </table>
         </div>
         <div v-if="hasChanges" class="balance-changes" role="status">
-          <span>Ada perubahan yang belum disimpan.</span>
+          <span>
+            Ada perubahan yang belum disimpan.
+            <small v-if="saveError" class="balance-changes__error">
+              Gagal disimpan — {{ saveError }}
+            </small>
+          </span>
           <button
             class="button"
             type="button"
@@ -728,6 +734,11 @@ const exportSheet = () => {
 .balance-changes span {
   flex: 1;
   font-weight: 600;
+}
+.balance-changes__error {
+  display: block;
+  color: var(--red, #b42318);
+  font-weight: 400;
 }
 .balance-notes__edit {
   display: inline-flex;

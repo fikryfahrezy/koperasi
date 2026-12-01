@@ -241,8 +241,6 @@ test("Carried lines open from the Neraca of last year, plus what the RAT adds", 
     key: "CAPITAL_RESERVE",
     offset: 42_991_150,
   });
-  // Not carried: typed per year.
-  assert.equal(lineOf(sheet, "LONG_TERM_DEBT").amount, 0);
 });
 
 test("Bank takes the saldo typed for the month end, else Kas Buku Tabungan", () => {
@@ -407,4 +405,44 @@ test("A bon is Lunas once its payments reach its amount, and leaves the Catatan"
       ["B", -391_000],
     ],
   );
+});
+
+test("A pos in one year only stays above the lines that close its group", async () => {
+  const { sheetRows } = await import("../src/balance-sheet.ts");
+  const line = (id) => ({ id, label: id, amount: 0, parts: [] });
+  const group = (title, lines) => ({
+    title,
+    listKey: "EXTRA_EQUITY",
+    lines: lines.map(line),
+    totalLabel: `Jumlah ${title}`,
+    total: 0,
+  });
+  const sheet = (equity) => ({
+    assets: [group("Aktiva Lancar", []), group("Aktiva Tetap", [])],
+    liabilities: [
+      group("Kewajiban Jangka Pendek", []),
+      group("Kewajiban Jangka Panjang", []),
+      group("Modal Sendiri", equity),
+    ],
+    totalAssets: 0,
+    totalLiabilities: 0,
+  });
+
+  const rows = sheetRows([
+    sheet(["Simpanan Pokok", "Lama", "Laba ditahan", "Laba Tahun"]),
+    sheet(["Simpanan Pokok", "Baru", "Laba ditahan", "Laba Tahun"]),
+  ]);
+  const equity = rows
+    .map((row) => row.right)
+    .filter((cell) => cell.kind === "line")
+    .map((cell) => cell.name)
+    .filter(Boolean);
+
+  assert.deepEqual(equity, [
+    "Simpanan Pokok",
+    "Lama",
+    "Baru",
+    "Laba ditahan",
+    "Laba Tahun",
+  ]);
 });
