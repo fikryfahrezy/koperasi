@@ -43,7 +43,6 @@ export const BalanceSheetItem = {
   EducationFund: "EDUCATION_FUND",
   SocialFund: "SOCIAL_FUND",
   PmdkFund: "PMDK_FUND",
-  LongTermDebt: "LONG_TERM_DEBT",
   RatReserve: "RAT_RESERVE",
   LoanWriteOffReserve: "LOAN_WRITE_OFF_RESERVE",
   RetainedEarnings: "RETAINED_EARNINGS",
@@ -155,10 +154,6 @@ export const balanceSheetItems = [
     key: BalanceSheetItem.PmdkFund,
     label: "Dana PMDK (Pembangunan Daerah Kerja)",
     hint: "Saldo 1 Januari dari Neraca 31 Desember tahun lalu. Isian = tambahan saat RAT (bagian SHU). Berkurang dengan kategori Kas Pakai Dana PMDK dan Dekopinda",
-  },
-  {
-    key: BalanceSheetItem.LongTermDebt,
-    label: "Kewajiban jangka panjang",
   },
   {
     key: BalanceSheetItem.RatReserve,
@@ -779,7 +774,7 @@ export function balanceSheetAt(
     section(
       BalanceSheetGroup.LongTermLiabilities,
       "Jumlah Kewajiban Jangka Panjang",
-      [typed(BalanceSheetItem.LongTermDebt, "")],
+      [],
     ),
     section(
       BalanceSheetGroup.Equity,
@@ -975,6 +970,20 @@ export function bonStatuses(
 }
 
 /** Whether a bon is paid off (Lunas). */
+/** Key of a new bon, e.g. `BON-1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed`. Not
+ * crypto.randomUUID: the Windows 7 WebView2 runtime is Chromium 88, which
+ * only has crypto.getRandomValues. */
+export function newBonKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+  bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
+
+  return `BON-${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex
+    .slice(6, 8)
+    .join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
+}
+
 export const isPaidOff = (status: BonStatus | undefined) =>
   !!status && status.left <= 0;
 
@@ -1116,12 +1125,27 @@ export function sheetRows(sheets: BalanceSheet[]): SheetRow[] {
       const parts = sheets.map((sheet) => pick(sheet)[index]);
       const [first] = parts;
 
-      // Columns can list different lines (Aktiva Tetap is a list per book
-      // year), so lines are matched by id, in order of first appearance; the
-      // label is the last column's.
-      const ids = [
-        ...new Set(parts.flatMap((part) => part.lines.map((line) => line.id))),
-      ];
+      // Columns can list different lines (the pos of a group are a list per
+      // book year), so lines are matched by id; the label is the last
+      // column's. A line only a later column has goes right before the next
+      // line both have, so a pos added in one year stays above the lines
+      // that close the group (Laba ditahan, Laba Tahun) instead of trailing
+      // them.
+      const ids: string[] = [];
+      for (const part of parts) {
+        const lineIds = part.lines.map((line) => line.id);
+        lineIds.forEach((id, index) => {
+          if (ids.includes(id)) return;
+          const next = lineIds
+            .slice(index + 1)
+            .find((later) => ids.includes(later));
+          ids.splice(
+            next === undefined ? ids.length : ids.indexOf(next),
+            0,
+            id,
+          );
+        });
+      }
 
       const lineOf = (part: BalanceSheetSection, id: string) =>
         part.lines.find((line) => line.id === id);
@@ -1153,6 +1177,21 @@ export function sheetRows(sheets: BalanceSheet[]): SheetRow[] {
             edits: parts.map((part) => lineOf(part, id)?.edit ?? listEdit),
           };
         }),
+        // A group with no pos yet keeps an empty "1." row, as in the RAT
+        // report; "+ Pos" on the heading fills it.
+        ...(ids.length
+          ? []
+          : [
+              {
+                kind: "line" as const,
+                label: "1.",
+                number: 1,
+                name: "",
+                amounts: parts.map(() => 0),
+                estimated: parts.map(() => false),
+                edits: parts.map(() => undefined),
+              },
+            ]),
         {
           kind: "total",
           label: first.totalLabel,

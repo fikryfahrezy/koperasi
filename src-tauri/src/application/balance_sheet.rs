@@ -36,8 +36,6 @@ pub(crate) const BALANCE_SHEET_ITEMS: &[&str] = &[
     "EDUCATION_FUND",
     "SOCIAL_FUND",
     "PMDK_FUND",
-    // Hutang jangka panjang
-    "LONG_TERM_DEBT",
     // Modal sendiri
     "RAT_RESERVE",
     "LOAN_WRITE_OFF_RESERVE",

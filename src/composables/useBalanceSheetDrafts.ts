@@ -84,8 +84,8 @@ export function useBalanceSheetDrafts(saved: {
     saveList(year, edit.key, next);
   }
 
-  // A pos of a group's list in the Neraca: renamed in both years shown so
-  // the row stays one row; added and removed in the year shown.
+  // A pos of a group's list in the Neraca is one row across both years
+  // shown: renamed and removed in both, added in the year shown.
   function renamePos(key: BalanceSheetItem, from: string, to: string) {
     const name = to.trim();
     if (!name || name === from) return;
@@ -122,21 +122,28 @@ export function useBalanceSheetDrafts(saved: {
     ]);
   }
 
-  // Nothing is stored until Simpan, so removing needs no extra confirmation.
+  // Nothing is stored until Simpan (Batal brings it back), so removing needs
+  // no extra confirmation.
   function removePos(key: BalanceSheetItem, name: string) {
-    const list = columnDetails.value[1][key] ?? [];
+    for (const [column, year] of columnYears.value.entries()) {
+      const list = columnDetails.value[column][key] ?? [];
+      if (!list.some((detail) => detail.name === name)) continue;
 
-    saveList(
-      saved.year.value,
-      key,
-      list.filter((detail) => detail.name !== name),
-    );
+      saveList(
+        year,
+        key,
+        list.filter((detail) => detail.name !== name),
+      );
+    }
   }
 
   const savingChanges = ref(false);
+  // Why the last Simpan failed, shown until the next Simpan or Batal.
+  const saveError = ref("");
 
   async function saveChanges() {
     savingChanges.value = true;
+    saveError.value = "";
 
     try {
       const years = new Set(
@@ -147,13 +154,16 @@ export function useBalanceSheetDrafts(saved: {
       );
 
       for (const year of years) {
-        const stored = await setBalanceSheetItems(
+        const failure = await setBalanceSheetItems(
           year,
           draftItems.value[year] ?? {},
           draftLists.value[year] ?? {},
         );
 
-        if (!stored) return;
+        if (failure !== undefined) {
+          saveError.value = `Tahun buku ${year}: ${failure}`;
+          return;
+        }
         const { [year]: _items, ...items } = draftItems.value;
         const { [year]: _lists, ...lists } = draftLists.value;
         draftItems.value = items;
@@ -165,6 +175,7 @@ export function useBalanceSheetDrafts(saved: {
   }
 
   function discardChanges() {
+    saveError.value = "";
     draftItems.value = {};
     draftLists.value = {};
   }
@@ -179,6 +190,7 @@ export function useBalanceSheetDrafts(saved: {
     addPos,
     removePos,
     savingChanges,
+    saveError,
     saveChanges,
     discardChanges,
   };

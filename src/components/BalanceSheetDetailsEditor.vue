@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { Plus } from "lucide-vue-next";
 import RupiahInput from "./RupiahInput.vue";
-import { type BonStatus, isPaidOff } from "../balance-sheet";
+import { type BonStatus, isPaidOff, newBonKey } from "../balance-sheet";
 import {
   formatDate,
   formatSheetNumber,
@@ -42,7 +42,7 @@ const emptyRow = (): DetailRow => ({
   deduction: false,
   date: "",
   note: "",
-  bonKey: `BON-${crypto.randomUUID()}`,
+  bonKey: newBonKey(),
 });
 
 const statusOf = (row: DetailRow) =>

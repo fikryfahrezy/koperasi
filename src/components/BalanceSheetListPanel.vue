@@ -10,6 +10,7 @@ import {
   balanceSheetItems,
   bonStatuses,
   cashAndBankAt,
+  newBonKey,
 } from "../balance-sheet";
 
 import {
@@ -40,7 +41,7 @@ const toRows = (details: BalanceSheetDetail[]): DetailRow[] =>
     deduction: detail.amount < 0,
     date: detail.loanDate ?? "",
     note: detail.note,
-    bonKey: detail.bonKey || `BON-${crypto.randomUUID()}`,
+    bonKey: detail.bonKey || newBonKey(),
   }));
 
 const toDetails = (rows: DetailRow[]): BalanceSheetDetail[] =>
@@ -74,14 +75,12 @@ async function save() {
   saving.value = true;
 
   try {
-    if (
-      await setBalanceSheetItems(
-        selectedYear.value,
-        {},
-        { [props.itemKey]: toDetails(rows.value) },
-      )
-    )
-      emit("done");
+    const failure = await setBalanceSheetItems(
+      selectedYear.value,
+      {},
+      { [props.itemKey]: toDetails(rows.value) },
+    );
+    if (failure === undefined) emit("done");
   } finally {
     saving.value = false;
   }

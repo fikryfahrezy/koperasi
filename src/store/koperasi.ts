@@ -1596,11 +1596,13 @@ export function useBalanceSheetDetails(yearOffset = 0) {
 
 /** Saves the typed Neraca lines of a book year and the lists behind lines
  * such as Piutang Lainnya and Aktiva Tetap (each line becomes its total). */
+/** Saves the typed lines and lists of `year`; returns why it failed, or
+ * undefined once saved. */
 async function setBalanceSheetItems(
   year: number,
   items: Record<string, number>,
   details: Record<string, BalanceSheetDetail[]> = {},
-) {
+): Promise<string | undefined> {
   const companyId = selectedCompanyId.value;
 
   try {
@@ -1616,10 +1618,12 @@ async function setBalanceSheetItems(
     });
 
     notify("Pos neraca disimpan", `Tahun buku ${year}.`);
-    return true;
+    return undefined;
   } catch (error) {
-    notify("Pos neraca gagal disimpan", errorMessage(error), "warning");
-    return false;
+    // Returned too: the toast goes away, the caller can keep showing why.
+    const message = errorMessage(error);
+    notify("Pos neraca gagal disimpan", message, "warning");
+    return message;
   }
 }
 
