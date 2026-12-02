@@ -10,6 +10,19 @@ import { type BalanceSheetDetail, useKoperasiStore } from "../store/koperasi";
 
 type Details = Record<string, BalanceSheetDetail[]>;
 
+/** The drafts of the other years. Not `const { [year]: _, ...rest }`: on a
+ * Vue reactive object the Chromium 88 webview of Windows 7 kept the numeric
+ * key, so a saved year stayed a draft and the unsaved-changes bar stayed. */
+function withoutYear<T>(drafts: Record<number, T>, year: number) {
+  const rest: Record<number, T> = {};
+
+  for (const key of Object.keys(drafts)) {
+    if (Number(key) !== year) rest[Number(key)] = drafts[Number(key)];
+  }
+
+  return rest;
+}
+
 /** Changes typed in the Neraca stay here, per book year, until Simpan; the
  * Neraca shows them already so the totals can be checked first. The two
  * columns are 31 Desember of the year before, then the year shown. */
@@ -164,10 +177,8 @@ export function useBalanceSheetDrafts(saved: {
           saveError.value = `Tahun buku ${year}: ${failure}`;
           return;
         }
-        const { [year]: _items, ...items } = draftItems.value;
-        const { [year]: _lists, ...lists } = draftLists.value;
-        draftItems.value = items;
-        draftLists.value = lists;
+        draftItems.value = withoutYear(draftItems.value, year);
+        draftLists.value = withoutYear(draftLists.value, year);
       }
     } finally {
       savingChanges.value = false;
