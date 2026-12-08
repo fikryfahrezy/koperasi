@@ -107,7 +107,7 @@ const {
 // Every form picks from all members.
 const memberOptions = paymentMemberOptions;
 
-const loan = useLoanForm(pageState);
+const loan = useLoanForm(pageState, () => posting.value.businessDate);
 
 const {
   loanForm,

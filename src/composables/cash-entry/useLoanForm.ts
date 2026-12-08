@@ -1,5 +1,9 @@
 import { computed, watch } from "vue";
-import { borrowerKey, installmentOf } from "../../cash-entry";
+import {
+  borrowerKey,
+  installmentOf,
+  topUpProvisionBase,
+} from "../../cash-entry";
 
 import {
   Guarantee,
@@ -9,6 +13,7 @@ import {
   LoanType,
   type PostingOptions,
   useKoperasiStore,
+  useMonthlyLedger,
 } from "../../store/koperasi";
 
 import type { WorkspacePageState } from "../useWorkspacePageState";
@@ -50,7 +55,10 @@ export const loanTypeOptions = [
 
 /** Realisasi pinjaman: a new loan, optionally a suplesi that pays off the
  * member's running loans, with its Provisi and the backend's preview. */
-export function useLoanForm(pageState: WorkspacePageState) {
+export function useLoanForm(
+  pageState: WorkspacePageState,
+  businessDate: () => string,
+) {
   const { members, loans, financialParameters, createLoan, previewLoan } =
     useKoperasiStore();
 
@@ -186,16 +194,45 @@ export function useLoanForm(pageState: WorkspacePageState) {
         loanInstallment.value.amount <= loanForm.value.plafond),
   );
 
+  // Angsuran pokok of the posting month on each old loan, still unpaid: the
+  // sheet records it as an ordinary Setoran, apart from the payoff.
+  const { monthlyLedger } = useMonthlyLedger();
+  const postingPeriod = computed(() => businessDate().slice(0, 7));
+
+  const unpaidInstallmentOfMonth = computed(
+    () =>
+      new Map(
+        monthlyLedger.value.loans
+          .filter((row) => row.period === postingPeriod.value)
+          .map((row) => [
+            row.loanId,
+            Math.max(row.scheduledPrincipal - row.principalPaid, 0),
+          ]),
+      ),
+  );
+
   /** Provisi at the parameter rate. A suplesi charges it on the new money
-   * only, as in the sheet: plafond minus what pays off the old loans. */
+   * only, as in the sheet: plafond minus the old loans' remaining principal,
+   * leaving out their interest and this month's installment (paid as a
+   * Setoran). E.g. plafond 5.000.000, sisa pokok 4.250.000 with angsuran
+   * 250.000 not yet paid: 1% × 1.000.000 = 10.000. */
   function rateProvision(preview: LoanPreview | null) {
     if (!payoffTotal.value) return preview?.provision ?? 0;
-    const base = Math.max(loanForm.value.plafond - payoffTotal.value, 0);
+
+    const base = topUpProvisionBase(
+      loanForm.value.plafond,
+      selectedPayoffs.value.map((payoff) => ({
+        principal: payoff.principal,
+        monthInstallment:
+          unpaidInstallmentOfMonth.value.get(payoff.loanId) ?? 0,
+      })),
+    );
+
     return Math.round((base * financialParameters.provisionRate) / 100);
   }
 
   watch(
-    [() => pageState.tabId.value, payoffTotal],
+    [() => pageState.tabId.value, payoffTotal, unpaidInstallmentOfMonth],
     ([tabId], [previousTabId]) => {
       if (tabId !== previousTabId) return;
       loanProvision.value.edited = false;

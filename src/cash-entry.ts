@@ -27,6 +27,26 @@ export function installmentOf(loan: Loan) {
   };
 }
 
+/** What a suplesi's Provisi is charged on: the plafond less the principal
+ * paid off on each old loan, without this month's installment (the sheet
+ * takes it as an ordinary Setoran) and without interest. */
+export function topUpProvisionBase(
+  plafond: number,
+  payoffs: readonly { principal: number; monthInstallment: number }[],
+) {
+  const paidOff = payoffs.reduce(
+    (sum, payoff) =>
+      sum +
+      Math.max(
+        payoff.principal - Math.min(payoff.monthInstallment, payoff.principal),
+        0,
+      ),
+    0,
+  );
+
+  return Math.max(plafond - paidOff, 0);
+}
+
 export interface SavingsAmount {
   accountType: SavingsAccountType;
   amount: number;

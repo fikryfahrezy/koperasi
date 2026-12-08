@@ -21,6 +21,24 @@ macro_rules! try_column {
     };
 }
 
+/// Buku Kas order: by date, then save order, except that a transaction placed in
+/// `transaction_positions` comes right after its anchor transaction.
+const LEDGER_ORDER: &str = "t.business_date,
+    COALESCE(
+        (
+            SELECT a.rowid
+            FROM transaction_positions p
+            JOIN transactions a ON a.company_id = p.company_id AND a.id = p.after_transaction_id
+            WHERE p.company_id = t.company_id AND p.transaction_id = t.id
+        ),
+        t.rowid
+    ),
+    EXISTS (
+        SELECT 1 FROM transaction_positions p
+        WHERE p.company_id = t.company_id AND p.transaction_id = t.id
+    ),
+    t.rowid";
+
 const TRANSACTION_COLUMNS: &str = "t.id,
     t.business_date,
     t.created_at,
@@ -154,7 +172,7 @@ pub(crate) async fn transactions_by_ids(
         "SELECT {TRANSACTION_COLUMNS}
          FROM transactions t
          WHERE t.company_id = ? AND {filter}
-         ORDER BY t.business_date, t.rowid"
+         ORDER BY {LEDGER_ORDER}"
     );
 
     let mut query = sqlx::query(&sql).bind(company_id);
@@ -463,7 +481,7 @@ pub(crate) async fn get_cash_book(
         "SELECT {TRANSACTION_COLUMNS}
          FROM transactions t
          WHERE t.company_id = ? AND {filter}
-         ORDER BY t.business_date, t.rowid"
+         ORDER BY {LEDGER_ORDER}"
     ))
     .bind(company_id)
     .bind(channel.as_str())

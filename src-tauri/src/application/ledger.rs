@@ -82,7 +82,7 @@ fn period_range(first: &str, last: &str) -> Vec<String> {
 }
 
 /// `YYYY-MM` of a stored `YYYY-MM-DD` date.
-fn date_period(value: &str) -> Option<String> {
+pub(super) fn date_period(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
 
     (value.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-').then(|| value[..7].to_string())
@@ -126,7 +126,7 @@ fn scheduled_installment(
 ///   jatuh tempo month.
 /// - After the jatuh tempo month nothing new falls due; what is unpaid stays in arrears.
 #[allow(clippy::too_many_arguments)]
-fn scheduled_installment_of(
+pub(super) fn scheduled_installment_of(
     typed_principal: Option<i64>,
     plafond: i64,
     tenor: i64,
