@@ -2,6 +2,7 @@
 
 use sqlx::{SqliteConnection, SqlitePool};
 
+use super::ledger::{date_period, scheduled_installment_of};
 use super::posting::{append, audit, loan_balance, Component, Entry};
 use super::read_model::get_app_snapshot;
 use super::savings::{member_name, trimmed_or};
@@ -115,10 +116,73 @@ pub(crate) async fn preview_loan(
     })
 }
 
+/// Angsuran pokok of `business_date`'s month on an old loan that the month has not paid
+/// yet. The sheet records it as an ordinary Setoran apart from "Pelunasan Pinjaman
+/// Lama", so a suplesi's Provisi is not charged on it.
+async fn unpaid_installment_of_month(
+    db: &mut SqliteConnection,
+    company_id: &str,
+    loan_id: &str,
+    balance: i64,
+    business_date: &str,
+) -> Result<i64, String> {
+    let Some(period) = date_period(business_date) else {
+        return Ok(0);
+    };
+
+    let row: (i64, f64, i64, String, Option<String>, String, Option<i64>) = sqlx::query_as(
+        "SELECT plafond, rate_annual, tenor, interest_type, loan_type, due_date,
+                principal_installment
+         FROM loans
+         WHERE company_id = ? AND id = ?",
+    )
+    .bind(company_id)
+    .bind(loan_id)
+    .fetch_one(&mut *db)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    let (plafond, rate, tenor, interest_type, loan_type, due_date, typed_principal) = row;
+    let interest_type = InterestType::try_from(interest_type.as_str())?;
+
+    let loan_type = loan_type
+        .map(|value| LoanType::try_from(value.as_str()))
+        .transpose()?;
+
+    let (paid, disbursed): (i64, i64) = sqlx::query_as(
+        "SELECT
+           COALESCE(SUM(CASE WHEN component_type = 'LOAN_PRINCIPAL' THEN amount ELSE 0 END), 0),
+           COALESCE(SUM(CASE WHEN component_type = 'LOAN_DISBURSEMENT' THEN amount ELSE 0 END), 0)
+         FROM effective_components
+         WHERE company_id = ? AND loan_id = ? AND substr(business_date, 1, 7) = ?",
+    )
+    .bind(company_id)
+    .bind(loan_id)
+    .bind(&period)
+    .fetch_one(&mut *db)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    let (scheduled, _) = scheduled_installment_of(
+        typed_principal,
+        plafond,
+        tenor,
+        rate,
+        interest_type,
+        loan_type,
+        date_period(&due_date).as_deref(),
+        &period,
+        balance + paid - disbursed,
+    );
+
+    Ok((scheduled - paid).clamp(0, balance.max(0)))
+}
+
 /// A loan is recorded when it is realised, as in PINJAMAN BULANAN: the principal outflow
 /// and provision fee inflow are written as two rows, as in the daily cash ledger.
 /// A suplesi also pays off the member's old loans, as a third row "Pelunasan Pinjaman
-/// Lama", and its provision is charged on the new money only (plafond minus payoff).
+/// Lama", and its provision is charged on the new money only: plafond minus the old
+/// loans' principal, less this month's installment and without interest, as in the sheet.
 pub(crate) async fn create_loan(
     input: CreateLoanInput,
     company_id: &str,
@@ -174,6 +238,7 @@ pub(crate) async fn create_loan(
 
     let mut payoff_components = Vec::new();
     let mut payoff_total = 0_i64;
+    let mut provision_paid_off = 0_i64;
 
     if !input.payoffs.is_empty() && loan_group != LoanGroup::Member {
         return Err("Pelunasan pinjaman lama hanya untuk Anggota.".into());
@@ -215,6 +280,17 @@ pub(crate) async fn create_loan(
             return Err("Pelunasan pinjaman lama harus sebesar sisa pokoknya.".into());
         }
 
+        let month_installment = unpaid_installment_of_month(
+            &mut db,
+            company_id,
+            loan_id,
+            balance,
+            &disbursement.business_date,
+        )
+        .await?;
+
+        provision_paid_off += payoff.principal - month_installment;
+
         payoff_components.push(
             Component::new(
                 ComponentType::LoanPrincipal,
@@ -243,7 +319,7 @@ pub(crate) async fn create_loan(
 
     let is_top_up = !payoff_components.is_empty();
 
-    // Provision is charged on the money the member actually receives.
+    // The new loan must cover the payoff (and below, its provision).
     if payoff_total > input.plafond {
         return Err(
             "Pelunasan pinjaman lama dan provisi tidak boleh melebihi plafond pinjaman.".into(),
@@ -261,7 +337,8 @@ pub(crate) async fn create_loan(
     )
     .await?;
 
-    let rate_provision = calculate_rate_amount(provision_base, provision_rate)?;
+    let rate_base = (input.plafond - provision_paid_off).max(0);
+    let rate_provision = calculate_rate_amount(rate_base, provision_rate)?;
     let provision = input.provision.unwrap_or(rate_provision);
 
     if is_top_up && provision > provision_base {
@@ -356,7 +433,7 @@ pub(crate) async fn create_loan(
                     format!(
                         "Provisi {} % x Rp. {}",
                         format_rate(provision_rate * 100.0),
-                        format_thousands(provision_base)
+                        format_thousands(rate_base)
                     )
                 } else {
                     format!("Provisi pinjaman Rp. {}", format_thousands(input.plafond))

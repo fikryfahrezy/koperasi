@@ -1373,12 +1373,14 @@ mod tests {
                 .map(|row| (row.transaction.description.as_str(), row.transaction.amount))
                 .collect();
 
-            // Provision is 1% of 3,000,000 - (1,000,000 + 20,000).
+            // Provision is 1% of 3,000,000 - 1,000,000: the old loan's principal
+            // only, without its interest. It was realised this month, so no
+            // installment of it falls due yet.
             assert_eq!(
                 rows,
                 [
                     ("Suplesi Suplesi Member Jk 12 bulan", 3_000_000),
-                    ("Provisi 1 % x Rp. 1.980.000", 19_800),
+                    ("Provisi 1 % x Rp. 2.000.000", 20_000),
                     ("Pelunasan Pinjaman Lama Suplesi Member", 1_020_000),
                 ]
             );
@@ -1408,6 +1410,65 @@ mod tests {
                     .balance,
                 0
             );
+        });
+    }
+
+    #[test]
+    fn suplesi_provision_leaves_out_the_month_installment() {
+        tauri::async_runtime::block_on(async {
+            let pool = crate::database::memory_pool().await;
+
+            add_member(member_input("Suplesi Member"), "default", &pool)
+                .await
+                .unwrap();
+
+            let loan = |plafond: i64, date: &str, payoffs: Vec<LoanPaymentLine>| CreateLoanInput {
+                loan_group: LoanGroup::Member.as_str().into(),
+                member_id: "default-M001".into(),
+                borrower_name: String::new(),
+                plafond,
+                tenor: 20,
+                interest_type: InterestType::Declining.as_str().into(),
+                annual_rate: None,
+                loan_type: LoanType::Monthly.as_str().into(),
+                guarantee: String::new(),
+                recommender: String::new(),
+                provision: None,
+                principal_installment: None,
+                payoffs,
+                description: String::new(),
+                disbursement: DisbursementInput {
+                    channel: Channel::Cash.as_str().into(),
+                    business_date: date.into(),
+                },
+            };
+
+            // Realised the month before, so September owes an installment of
+            // 5,000,000 / 20 = 250,000 that is not paid yet.
+            let first = create_loan(loan(5_000_000, "2026-08-13", Vec::new()), "default", &pool)
+                .await
+                .unwrap();
+
+            let payoff = LoanPaymentLine {
+                loan_id: first.loans[0].id.clone(),
+                principal: 5_000_000,
+                interest: 100_000,
+            };
+
+            create_loan(loan(6_000_000, DATE, vec![payoff]), "default", &pool)
+                .await
+                .unwrap();
+
+            let book = get_cash_book("default", 2026, Channel::Cash.as_str(), &pool)
+                .await
+                .unwrap();
+
+            // As the sheet: the installment and interest go as a Setoran, and
+            // Provisi is 1% of 6,000,000 - (5,000,000 - 250,000).
+            assert!(book.rows.iter().any(|row| {
+                row.transaction.description == "Provisi 1 % x Rp. 1.250.000"
+                    && row.transaction.amount == 12_500
+            }));
         });
     }
 
