@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { PencilLine, Plus, X } from "lucide-vue-next";
+import { PencilLine, X } from "lucide-vue-next";
 import ExportButton from "../components/ExportButton.vue";
 import BalanceSheetListPanel from "../components/BalanceSheetListPanel.vue";
 import SheetAmountInput from "../components/SheetAmountInput.vue";
@@ -158,7 +158,11 @@ const previous = computed(() =>
   ),
 );
 
-const rows = computed(() => sheetRows([previous.value, current.value]));
+const rows = computed(() =>
+  sheetRows([previous.value, current.value], { newRows: true }),
+);
+// The export keeps the layout of the RAT report, without the empty rows.
+const exportRows = computed(() => sheetRows([previous.value, current.value]));
 
 // Tab Rincian: the month shown, unsaved changes included.
 const breakdownSides = computed(() => [
@@ -213,7 +217,7 @@ const exportSheet = () => {
     company: COMPANY,
     position,
     periods: [previousPeriod.value, selectedPeriod.value],
-    rows: rows.value,
+    rows: exportRows.value,
     notes: {
       nonMemberByRecommender: current.value.nonMemberByRecommender,
       otherLoans: openOtherLoans(
@@ -327,50 +331,86 @@ const exportSheet = () => {
                   <template v-if="cell.kind === 'heading'">
                     <td class="balance-table__heading">
                       {{ cell.label }}
-                      <!-- Each group takes pos added by hand. -->
-                      <button
-                        class="balance-notes__edit"
-                        type="button"
-                        :aria-label="`Tambah pos ${cell.label}`"
-                        @click="addPos(cell.listKey)"
-                      >
-                        <Plus :size="13" /> Pos
-                      </button>
                     </td>
                     <td></td>
                     <td></td>
                   </template>
-                  <template v-else-if="cell.kind === 'line'">
-                    <td v-if="cell.listKey" class="balance-table__pos">
-                      <span>{{ cell.number }}.</span>
-                      <input
-                        class="balance-table__pos-name"
-                        :value="cell.name"
-                        aria-label="Nama pos"
-                        title="Klik untuk mengganti nama"
-                        @keydown.enter.prevent="
-                          ($event.target as HTMLInputElement).blur()
-                        "
-                        @keydown.esc.prevent="
-                          ($event.target as HTMLInputElement).value = cell.name;
-                          ($event.target as HTMLInputElement).blur();
-                        "
-                        @change="
-                          renamePos(
-                            cell.listKey,
-                            cell.name,
-                            ($event.target as HTMLInputElement).value,
-                          )
+                  <!-- The empty row of a group: typing a name or an amount
+                       adds a pos, and a new empty row follows it. -->
+                  <template v-else-if="cell.kind === 'line' && cell.newPos">
+                    <td>
+                      <div class="balance-table__pos">
+                        <span>{{ cell.number }}.</span>
+                        <input
+                          class="balance-table__pos-name"
+                          value=""
+                          placeholder="Pos baru"
+                          aria-label="Nama pos baru"
+                          @keydown.enter.prevent="
+                            ($event.target as HTMLInputElement).blur()
+                          "
+                          @keydown.esc.prevent="
+                            ($event.target as HTMLInputElement).value = '';
+                            ($event.target as HTMLInputElement).blur();
+                          "
+                          @change="
+                            addPos(cell.listKey!, {
+                              name: ($event.target as HTMLInputElement).value,
+                            });
+                            ($event.target as HTMLInputElement).value = '';
+                          "
+                        />
+                      </div>
+                    </td>
+                    <td
+                      v-for="(amount, column) in cell.amounts"
+                      :key="column"
+                      class="num-cell"
+                    >
+                      <SheetAmountInput
+                        :value="amount"
+                        :label="`Pos baru ${columnYears[column]}`"
+                        @commit="
+                          (value) =>
+                            addPos(cell.listKey!, { column, amount: value })
                         "
                       />
-                      <button
-                        class="balance-table__pos-remove"
-                        type="button"
-                        :aria-label="`Hapus pos ${cell.name}`"
-                        @click="removePos(cell.listKey, cell.name)"
-                      >
-                        <X :size="12" />
-                      </button>
+                    </td>
+                  </template>
+                  <template v-else-if="cell.kind === 'line'">
+                    <td v-if="cell.listKey">
+                      <div class="balance-table__pos">
+                        <span>{{ cell.number }}.</span>
+                        <input
+                          class="balance-table__pos-name"
+                          :value="cell.name"
+                          aria-label="Nama pos"
+                          title="Klik untuk mengganti nama"
+                          @keydown.enter.prevent="
+                            ($event.target as HTMLInputElement).blur()
+                          "
+                          @keydown.esc.prevent="
+                            ($event.target as HTMLInputElement).value =
+                              cell.name;
+                            ($event.target as HTMLInputElement).blur();
+                          "
+                          @change="
+                            renamePos(
+                              cell.listKey,
+                              cell.name,
+                              ($event.target as HTMLInputElement).value,
+                            )
+                          "
+                        />
+                        <button
+                          class="balance-table__pos-remove"
+                          type="button"
+                          :aria-label="`Hapus pos ${cell.name}`"
+                          @click="removePos(cell.listKey, cell.name)"
+                        >
+                          <X :size="12" />
+                        </button>
+                      </div>
                     </td>
                     <td v-else>{{ cell.label }}</td>
                     <td
@@ -695,6 +735,14 @@ const exportSheet = () => {
   background: transparent;
   color: inherit;
   font: inherit;
+}
+.balance-table__pos-name::placeholder {
+  color: var(--muted);
+  font-style: italic;
+  opacity: 0;
+}
+.balance-table__pos-name:focus::placeholder {
+  opacity: 1;
 }
 .balance-table__pos-name:focus {
   outline: 2px solid var(--green);

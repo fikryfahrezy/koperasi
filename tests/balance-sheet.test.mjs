@@ -450,3 +450,53 @@ test("A pos in one year only stays above the lines that close its group", async 
     "Laba Tahun",
   ]);
 });
+
+test("On the page each group ends its pos with an empty row; the export has none", async () => {
+  const { sheetRows } = await import("../src/balance-sheet.ts");
+  const line = (id) => ({ id, label: id, amount: 0, parts: [] });
+  const group = (title, lines, lastLineCount = 0) => ({
+    title,
+    listKey: `EXTRA_${title}`,
+    lines: lines.map(line),
+    lastLineCount,
+    totalLabel: `Jumlah ${title}`,
+    total: 0,
+  });
+  const sheet = {
+    assets: [group("A", ["Kas"]), group("B", [])],
+    liabilities: [
+      group("C", []),
+      group("D", []),
+      group("E", ["Simpanan Pokok", "Laba ditahan", "Laba Tahun"], 2),
+    ],
+    totalAssets: 0,
+    totalLiabilities: 0,
+  };
+  const lines = (rows, side) =>
+    rows
+      .map((row) => row[side])
+      .filter((cell) => cell.kind === "line")
+      .map((cell) => (cell.newPos ? `${cell.number}. +${cell.listKey}` : cell.label));
+
+  const page = sheetRows([sheet, sheet], { newRows: true });
+  assert.deepEqual(lines(page, "left"), ["1. Kas", "2. +EXTRA_A", "1. +EXTRA_B"]);
+  // Above the lines that close Modal Sendiri, where a new pos lands.
+  assert.deepEqual(lines(page, "right"), [
+    "1. +EXTRA_C",
+    "1. +EXTRA_D",
+    "1. Simpanan Pokok",
+    "2. +EXTRA_E",
+    "3. Laba ditahan",
+    "4. Laba Tahun",
+  ]);
+
+  const exported = sheetRows([sheet, sheet]);
+  assert.deepEqual(lines(exported, "left"), ["1. Kas", "1."]);
+  assert.deepEqual(lines(exported, "right"), [
+    "1.",
+    "1.",
+    "1. Simpanan Pokok",
+    "2. Laba ditahan",
+    "3. Laba Tahun",
+  ]);
+});
