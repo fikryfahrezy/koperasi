@@ -214,7 +214,7 @@ export const balanceSheetItems = [
 ] as const;
 
 /** The list of pos of each Neraca group: added, renamed and removed in the
- * Neraca itself ("+ Pos" on the group heading). */
+ * Neraca itself (the empty row of the group fills it). */
 export const groupListKey: Record<BalanceSheetGroup, BalanceSheetItem> = {
   [BalanceSheetGroup.CurrentAssets]: BalanceSheetItem.ExtraCurrentAssets,
   [BalanceSheetGroup.FixedAssets]: BalanceSheetItem.FixedAssets,
@@ -327,6 +327,9 @@ export type BalanceSheetSection = {
   /** Its list of pos added by hand. */
   listKey: BalanceSheetItem;
   lines: BalanceSheetLine[];
+  /** The lines that close the group, after its pos (Modal Sendiri: the Laba
+   * lines): a new pos goes above them. */
+  lastLineCount: number;
   totalLabel: string;
   total: number;
 };
@@ -585,6 +588,7 @@ export function balanceSheetAt(
       title,
       listKey: groupListKey[title],
       lines,
+      lastLineCount: lastLines.length,
       totalLabel,
       total: sum(lines.map((line) => line.amount)),
     };
@@ -1102,6 +1106,9 @@ type SheetCell =
       /** Set where the line is a pos of a group's list: it can be
        * renamed and removed in place. */
       listKey?: BalanceSheetItem;
+      /** The empty row of the group (`newRows`): typing its name or an
+       * amount adds a pos to `listKey`. */
+      newPos?: boolean;
       amounts: number[];
       estimated: boolean[];
       /** Per column; undefined where the amount is derived. */
@@ -1114,8 +1121,13 @@ export type SheetRow = { left: SheetCell; right: SheetCell };
 
 /** The NERACA layout: Aktiva and Pasiva side by side, one column per sheet
  * compared (e.g. 31 Desember last year, then the month shown). Aktiva Lancar
- * faces Hutang Lancar; Aktiva Tetap faces Hutang Jangka Panjang and Modal. */
-export function sheetRows(sheets: BalanceSheet[]): SheetRow[] {
+ * faces Hutang Lancar; Aktiva Tetap faces Hutang Jangka Panjang and Modal.
+ * With `newRows` (the page, not the export), each group ends its pos with an
+ * empty row that adds one. */
+export function sheetRows(
+  sheets: BalanceSheet[],
+  { newRows = false } = {},
+): SheetRow[] {
   const cells = (
     pick: (sheet: BalanceSheet) => BalanceSheetSection[],
     indexes: number[],
@@ -1149,9 +1161,32 @@ export function sheetRows(sheets: BalanceSheet[]): SheetRow[] {
       const lineOf = (part: BalanceSheetSection, id: string) =>
         part.lines.find((line) => line.id === id);
 
+      // The empty row goes where a new pos lands: above the lines that close
+      // the group in the last column.
+      const last = parts[parts.length - 1];
+      const before = last.lines[last.lines.length - last.lastLineCount]?.id;
+      const newAt = before === undefined ? ids.length : ids.indexOf(before);
+      const order: (string | null)[] = newRows
+        ? [...ids.slice(0, newAt), null, ...ids.slice(newAt)]
+        : ids;
+
       return [
         { kind: "heading", label: first.title, listKey: first.listKey },
-        ...ids.map((id, lineIndex): SheetCell => {
+        ...order.map((id, lineIndex): SheetCell => {
+          if (id === null) {
+            return {
+              kind: "line",
+              label: `${lineIndex + 1}.`,
+              number: lineIndex + 1,
+              name: "",
+              listKey: first.listKey,
+              newPos: true,
+              amounts: parts.map(() => 0),
+              estimated: parts.map(() => false),
+              edits: parts.map(() => undefined),
+            };
+          }
+
           // No Array.prototype.at: the Windows 7 WebView2 runtime is Chromium 88.
           const labels = parts
             .map((part) => lineOf(part, id)?.label)
@@ -1177,8 +1212,8 @@ export function sheetRows(sheets: BalanceSheet[]): SheetRow[] {
           };
         }),
         // A group with no pos yet keeps an empty "1." row, as in the RAT
-        // report; "+ Pos" on the heading fills it.
-        ...(ids.length
+        // report; on the page it is the empty row.
+        ...(ids.length || newRows
           ? []
           : [
               {

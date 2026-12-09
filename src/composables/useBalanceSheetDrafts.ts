@@ -117,8 +117,15 @@ export function useBalanceSheetDrafts(saved: {
     }
   }
 
-  function addPos(key: BalanceSheetItem) {
-    const list = columnDetails.value[1][key] ?? [];
+  // From the empty row of a group: its name typed (added in the year shown),
+  // or an amount typed in a column (added to that column's year, as "Pos
+  // baru" until it is named).
+  function addPos(
+    key: BalanceSheetItem,
+    { name = "", column = 1, amount = 0 } = {},
+  ) {
+    const typed = name.trim();
+    if (!typed && !amount) return;
 
     const names = new Set(
       columnDetails.value.flatMap((details) =>
@@ -126,12 +133,14 @@ export function useBalanceSheetDrafts(saved: {
       ),
     );
 
-    let name = "Pos baru";
-    for (let count = 2; names.has(name); count++) name = `Pos baru ${count}`;
+    let unique = typed || "Pos baru";
+    for (let count = 2; names.has(unique); count++) {
+      unique = `${typed || "Pos baru"} ${count}`;
+    }
 
-    saveList(saved.year.value, key, [
-      ...list,
-      { name, amount: 0, loanDate: null, note: "" },
+    saveList(columnYears.value[column], key, [
+      ...(columnDetails.value[column][key] ?? []),
+      { name: unique, amount, loanDate: null, note: "" },
     ]);
   }
 
