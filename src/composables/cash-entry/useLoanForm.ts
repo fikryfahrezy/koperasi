@@ -231,8 +231,20 @@ export function useLoanForm(
     return Math.round((base * financialParameters.provisionRate) / 100);
   }
 
+  // The month installments of the loans paid off, as a value: the ledger
+  // query hands a new Map on every refetch, which must not wipe a Provisi
+  // the user typed.
+  const payoffInstallments = computed(() =>
+    selectedPayoffs.value
+      .map(
+        (payoff) =>
+          `${payoff.loanId}:${unpaidInstallmentOfMonth.value.get(payoff.loanId) ?? 0}`,
+      )
+      .join(","),
+  );
+
   watch(
-    [() => pageState.tabId.value, payoffTotal, unpaidInstallmentOfMonth],
+    [() => pageState.tabId.value, payoffTotal, payoffInstallments],
     ([tabId], [previousTabId]) => {
       if (tabId !== previousTabId) return;
       loanProvision.value.edited = false;
