@@ -74,9 +74,10 @@ export type BalanceSheetItem =
 export const typedExpenseKey = (category: CashCategory) =>
   `EXPENSE_${category}`;
 
-/** Key of the bank balance typed for the end of `period` ("YYYY-MM"):
- * `BANK_BALANCE` at 31 Desember (also the opening of the next year), and
- * `BANK_BALANCE_MM` at the end of the other months. */
+/** Key of the bank adjustment typed for the end of `period` ("YYYY-MM"):
+ * `BANK_BALANCE` at 31 Desember and `BANK_BALANCE_MM` at the end of the other
+ * months. It is added to the Kas Buku Tabungan of that month, as Penyesuaian
+ * kas is added to the Buku Kas saldo. */
 export const bankBalanceKey = (period: string) => {
   const month = period.slice(5, 7);
 
@@ -90,8 +91,8 @@ export const bankBalanceKey = (period: string) => {
 export const balanceSheetItems = [
   {
     key: BalanceSheetItem.BankBalance,
-    label: "Bank (saldo 31 Desember)",
-    hint: "Saldo buku tabungan bank per 31 Desember. Isi 0 agar dihitung dari Kas Buku Tabungan",
+    label: "Penyesuaian bank",
+    hint: "Ditambahkan ke Kas Buku Tabungan akhir bulan",
   },
   {
     key: BalanceSheetItem.CashAdjustment,
@@ -358,8 +359,8 @@ export function cashAndBankAt(period: string, cashBook: CashBook | undefined) {
 }
 
 /** Neraca at the end of `period` ("YYYY-MM"). `items` are the typed lines of
- * that book year. Bank is the balance typed for the month end, and otherwise
- * Kas Buku Tabungan, which misses money moved only at the bank. */
+ * that book year. Bank is Kas Buku Tabungan, which misses money moved only at
+ * the bank, plus the adjustment typed for the month end. */
 export function balanceSheetAt(
   period: string,
   ledger: MonthlyLedger,
@@ -493,10 +494,10 @@ export function balanceSheetAt(
         })),
     );
 
-  // The bank balance typed for the end of this month. 0 means not typed: a
-  // bank balance of exactly 0 is not expected.
+  // The bank adjustment typed for the end of this month: the saldo typed less
+  // Kas Buku Tabungan, so the saldo still moves with later Buku Kas rows.
   const bankKey = bankBalanceKey(period);
-  const typedBank = items[bankKey] || undefined;
+  const bankAdjustment = items[bankKey] ?? 0;
 
   // Laba Bersih: Bunga + Provisi from January, less the Buku Kas expenses.
   const monthsSoFar = ledger.loans.filter((row) => row.period <= period);
@@ -567,7 +568,7 @@ export function balanceSheetAt(
   const cashBondLent = categoryTotal([CashCategory.CashBond]);
   const cashBondRepaid = categoryTotal([CashCategory.CashBondRepayment]);
   const netIncome = interest + provision - expenseTotal;
-  // 0 means not typed, as for Bank.
+  // 0 means not typed.
   const typedNetIncome = items[BalanceSheetItem.NetIncome] || undefined;
 
   // The group's added pos go last, or before `lastLines` (Modal Sendiri:
@@ -678,22 +679,20 @@ export function balanceSheetAt(
       {
         id: "bank",
         label: "Bank",
-        ...(typedBank === undefined
-          ? {
-              amount: bank,
-              estimated: true,
-              parts: [
-                { label: "Kas Buku Tabungan 1 Januari", amount: bankOpening },
-                { label: "Masuk Kas Buku Tabungan", amount: bankIn },
-                { label: "Keluar Kas Buku Tabungan", amount: 0 - bankOut },
-              ],
-            }
-          : {
-              amount: typedBank,
-              parts: [{ label: "Saldo buku tabungan", amount: typedBank }],
-            }),
-        // Typed per month: the saldo of the buku tabungan at the month end.
-        edit: { kind: LineEditKind.Item, key: bankKey },
+        amount: bank + bankAdjustment,
+        // Not checked against the buku tabungan this month.
+        ...(bankAdjustment ? {} : { estimated: true }),
+        parts: [
+          { label: "Kas Buku Tabungan 1 Januari", amount: bankOpening },
+          { label: "Masuk Kas Buku Tabungan", amount: bankIn },
+          { label: "Keluar Kas Buku Tabungan", amount: 0 - bankOut },
+          ...(bankAdjustment
+            ? [{ label: "Penyesuaian bank", amount: bankAdjustment }]
+            : []),
+        ],
+        // Typed per month: the saldo of the buku tabungan at the month end,
+        // saved less Kas Buku Tabungan.
+        edit: { kind: LineEditKind.Item, key: bankKey, offset: bank },
       },
       adjusted(
         "member-loans",

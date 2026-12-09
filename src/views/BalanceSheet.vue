@@ -152,14 +152,7 @@ const previous = computed(() =>
     ),
     previousCashBook.value,
     loans,
-    withDraftItems(selectedYear.value - 1, {
-      ...previousItems.value,
-      // Without a typed balance, this year's opening Kas Buku Tabungan is the
-      // bank at 31 Desember.
-      [BalanceSheetItem.BankBalance]:
-        previousItems.value[BalanceSheetItem.BankBalance] ||
-        (cashBook.value?.savingsBookOpeningBalance ?? 0),
-    }),
+    withDraftItems(selectedYear.value - 1, previousItems.value),
     withDraftLists(selectedYear.value - 1, previousDetails.value),
     previousPrior.value,
   ),
