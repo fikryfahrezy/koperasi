@@ -243,11 +243,11 @@ test("Carried lines open from the Neraca of last year, plus what the RAT adds", 
   });
 });
 
-test("Bank takes the saldo typed for the month end, else Kas Buku Tabungan", () => {
+test("Bank is Kas Buku Tabungan plus the adjustment typed for the month end", () => {
   const bankBook = { ...cashBook, savingsBookOpeningBalance: 11_698_551 };
-  const bank = (period, typed) =>
+  const bank = (period, typed, book = bankBook) =>
     lineOf(
-      balanceSheetAt(period, ledger, bankBook, [], { ...items, ...typed }),
+      balanceSheetAt(period, ledger, book, [], { ...items, ...typed }),
       "bank",
     );
 
@@ -261,29 +261,33 @@ test("Bank takes the saldo typed for the month end, else Kas Buku Tabungan", () 
     label: "Bank",
     amount: 11_698_551,
     estimated: true,
-    edit: { kind: "item", key: "BANK_BALANCE_02" },
+    // Typing the saldo saves it less Kas Buku Tabungan.
+    edit: { kind: "item", key: "BANK_BALANCE_02", offset: 11_698_551 },
   });
+  const adjusted = bank("2026-02", { BANK_BALANCE_02: 8_889_377 });
+  assert.equal(adjusted.amount, 20_587_928);
+  assert.equal(adjusted.estimated, undefined);
+  // Another month's adjustment is not this month's.
   assert.equal(
-    bank("2026-02", { BANK_BALANCE_02: 20_587_928 }).amount,
-    20_587_928,
-  );
-  assert.equal(
-    bank("2026-02", { BANK_BALANCE_02: 20_587_928 }).estimated,
-    undefined,
-  );
-  // Another month's saldo is not this month's.
-  assert.equal(
-    bank("2026-01", { BANK_BALANCE_02: 20_587_928 }).estimated,
+    bank("2026-01", { BANK_BALANCE_02: 8_889_377 }).estimated,
     true,
   );
-  // December is BANK_BALANCE, also the opening of the next year.
+  // A later Buku Kas row still moves the saldo typed.
+  const moved = bank(
+    "2026-02",
+    { BANK_BALANCE_02: 8_889_377 },
+    { ...bankBook, savingsBookOpeningBalance: 12_698_551 },
+  );
+  assert.equal(moved.amount, 21_587_928);
+  // December is BANK_BALANCE.
   assert.equal(
-    bank("2026-12", { BANK_BALANCE: 30_000_000 }).amount,
-    30_000_000,
+    bank("2026-12", { BANK_BALANCE: 1_000_000 }).amount,
+    12_698_551,
   );
   assert.deepEqual(bank("2026-12", {}).edit, {
     kind: "item",
     key: "BANK_BALANCE",
+    offset: 11_698_551,
   });
 });
 
