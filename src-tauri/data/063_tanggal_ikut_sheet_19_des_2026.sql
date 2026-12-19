@@ -1,10 +1,10 @@
 -- Tanggal dua baris Buku Kas 2026 disamakan dengan BUKU KAS HARIAN TAHUN 2026 (file 19-12-2026):
---   * Setoran Nia 700.000: 01-04 -> 02-04 (baris 328 sheet, baris pertama tanggal itu; urutan
+--   * Setoran 700.000 (default-MIG-KAS-255): 01-04 -> 02-04 (baris 328 sheet, baris pertama tanggal itu; urutan
 --     simpannya sudah sebelum baris 02-04 lainnya);
 --   * Biaya rapat membahas RAT 400.000: 08-12 -> 09-12 (baris 1037 sheet, "Biaya Humas Bahas
---     RAT", baris pertama tanggal itu). Baris ini dicatat di app setelah Suplesi H Eko Caska dkk.,
+--     RAT", baris pertama tanggal itu). Baris ini dicatat di app setelah baris Suplesi tanggal itu,
 --     jadi urutannya ditaruh tepat setelah Biaya Rapat RAT 308.000 yang sudah dihapus di tanggal
---     yang sama, supaya tampil sebelum Suplesi H Eko Caska seperti di sheet.
+--     yang sama, supaya tampil sebelum baris Suplesi seperti di sheet.
 -- Uraian, jumlah, arah, dan kategori tetap; setiap perubahan dicatat di audit_events. Hanya jalan
 -- untuk baris yang masih berlaku dengan tanggal, arah, dan jumlah lama itu, jadi database lain
 -- (instalasi baru, e2e) tidak berubah.
