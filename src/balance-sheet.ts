@@ -43,6 +43,8 @@ export const BalanceSheetItem = {
   EducationFund: "EDUCATION_FUND",
   SocialFund: "SOCIAL_FUND",
   PmdkFund: "PMDK_FUND",
+  /** PPh of the SHU, held until it is paid (box PPh of NERACA PENYESUAIAN). */
+  TaxPayable: "TAX_PAYABLE",
   RatReserve: "RAT_RESERVE",
   LoanWriteOffReserve: "LOAN_WRITE_OFF_RESERVE",
   RetainedEarnings: "RETAINED_EARNINGS",
@@ -157,6 +159,11 @@ export const balanceSheetItems = [
     hint: "Saldo 1 Januari dari Neraca 31 Desember tahun lalu. Isian = tambahan saat RAT (bagian SHU). Berkurang dengan kategori Kas Pakai Dana PMDK dan Dekopinda",
   },
   {
+    key: BalanceSheetItem.TaxPayable,
+    label: "Titipan Pajak",
+    hint: "Saldo 1 Januari dari Neraca 31 Desember tahun lalu. Isian = PPh dari SHU tahun ini (kotak Titipan Pajak di NERACA PENYESUAIAN). Berkurang dengan kategori Kas Bayar Titipan Pajak",
+  },
+  {
     key: BalanceSheetItem.RatReserve,
     label: "Cadangan RAT",
     hint: "Saldo 1 Januari dari Neraca 31 Desember tahun lalu. Isian = tambahan saat RAT (bagian SHU). Berkurang dengan kategori Kas Pakai Cadangan RAT",
@@ -251,10 +258,100 @@ export const carriedItems: readonly BalanceSheetItem[] = [
   BalanceSheetItem.EducationFund,
   BalanceSheetItem.SocialFund,
   BalanceSheetItem.PmdkFund,
+  BalanceSheetItem.TaxPayable,
   BalanceSheetItem.RatReserve,
   BalanceSheetItem.LoanWriteOffReserve,
   BalanceSheetItem.RetainedEarnings,
 ];
+
+/** The boxes of NERACA PENYESUAIAN of BUKU KAS HARIAN, in its order: the
+ * carried lines, each its 1 January saldo, what the RAT adds, and each Buku
+ * Kas row that spends it. Hutang ke KOWABRI / PP is not one: the sheet
+ * keeps it on its own tab, HUTANG KOPERASI. */
+const adjustmentOrder: readonly BalanceSheetItem[] = [
+  BalanceSheetItem.CapitalReserve,
+  BalanceSheetItem.EducationFund,
+  BalanceSheetItem.SocialFund,
+  BalanceSheetItem.PmdkFund,
+  BalanceSheetItem.LoanWriteOffReserve,
+  BalanceSheetItem.RatReserve,
+  BalanceSheetItem.RetainedEarnings,
+  BalanceSheetItem.TaxPayable,
+];
+
+/** The box titles of NERACA PENYESUAIAN in BUKU KAS HARIAN. */
+const adjustmentTitles: Partial<Record<BalanceSheetItem, string>> = {
+  [BalanceSheetItem.CapitalReserve]: "Cadangan Modal",
+  [BalanceSheetItem.EducationFund]: "Dana Pendidikan",
+  [BalanceSheetItem.SocialFund]: "Dana Sosial",
+  [BalanceSheetItem.PmdkFund]: "Dana PMDK",
+  [BalanceSheetItem.LoanWriteOffReserve]: "Cadangan PH",
+  [BalanceSheetItem.RatReserve]: "Cadangan Biaya RAT",
+  [BalanceSheetItem.RetainedEarnings]: "Laba Ditahan",
+  [BalanceSheetItem.TaxPayable]: "PPh",
+};
+
+/** Tab Neraca Penyesuaian: the lines of `adjustmentOrder` of a Neraca of
+ * book year `year`, with their parts (as in tab Rincian), worded as the
+ * sheet: its box titles, the saldo as "s.d. <last year>" and what the RAT
+ * adds as "Tahun <last year>" (the SHU it comes from). */
+export function adjustmentLines(
+  sheet: { liabilities: readonly { lines: readonly BalanceSheetLine[] }[] },
+  year: number,
+): BalanceSheetLine[] {
+  const lines = sheet.liabilities.flatMap((section) => section.lines);
+  const partLabels: Record<string, string> = {
+    "Saldo 1 Januari": `s.d. ${year - 1}`,
+    "Tambahan saat RAT": `Tahun ${year - 1}`,
+    "PPh dari SHU": `Tahun ${year - 1}`,
+  };
+
+  return adjustmentOrder.flatMap((key) =>
+    lines
+      .filter((line) => line.id === key)
+      .map((line) => ({
+        ...line,
+        label: adjustmentTitles[key] ?? line.label,
+        parts: line.parts?.map((part) =>
+          part.date || !partLabels[part.label]
+            ? part
+            : { ...part, label: partLabels[part.label] },
+        ),
+      })),
+  );
+}
+
+/** Bagan Laba / Rugi (SHU) atop NERACA PENYESUAIAN: the SHU of last year
+ * (Laba Tahun on its Neraca) on the right, and how the RAT splits it on the
+ * left, by the sheet's formulas: Laba ditahan 10% of the SHU, PPh 1% of the
+ * rest, then the funds' shares of what is left. Amounts are left unrounded,
+ * as in the sheet, so both sides add up to the SHU. */
+export function shuDistribution(shu: number, year: number): BalanceSheetLine {
+  const retained = shu * 0.1;
+  const tax = (shu - retained) * 0.01;
+  const rest = shu - retained - tax;
+  const shares: [string, number][] = [
+    ["Dana Anggota (SHU) 60%", 0.6],
+    ["Cadangan Modal 10%", 0.1],
+    ["Dana Pengurus 10%", 0.1],
+    ["Dana Pengawas 5%", 0.05],
+    ["Dana Pendidikan 5%", 0.05],
+    ["Dana Sosial 5%", 0.05],
+    ["Dana PMDK 5%", 0.05],
+  ];
+
+  return {
+    id: "shu",
+    label: "Laba / Rugi ( SHU )",
+    amount: 0,
+    parts: [
+      { label: "Laba ditahan 10%", amount: -retained },
+      { label: "PPh 1%", amount: -tax },
+      ...shares.map(([label, share]) => ({ label, amount: -rest * share })),
+      { label: `31 Des ${year - 1}`, amount: shu },
+    ],
+  };
+}
 
 /** Earlier book years added up (`get_balance_sheet`): typed amounts by key
  * and Buku Kas components by type. */
@@ -282,6 +379,7 @@ export const fundUses: Partial<
   [BalanceSheetItem.RetainedEarnings]: {
     uses: [CashCategory.RetainedEarningsUse],
   },
+  [BalanceSheetItem.TaxPayable]: { uses: [CashCategory.TaxPayment] },
 };
 
 export const LineEditKind = {
@@ -308,6 +406,8 @@ export type LinePart = {
   date?: string;
   /** The Buku Kas category of the row. */
   category?: string;
+  /** A potongan of a fund: its place in the fund's list, to edit it. */
+  deduction?: number;
 };
 
 export type BalanceSheetLine = {
@@ -609,11 +709,15 @@ export function balanceSheetAt(
       ? (prior.items[key] ?? 0) +
         (rule ? priorTotal(rule.adds ?? []) - priorTotal(rule.uses) : 0)
       : 0;
+    const carried = carriedItems.includes(key);
+    // Potongan typed under a fund (tab Neraca Penyesuaian), each a part of
+    // its own as in the sheet; they carry to the next year like the line.
+    const deductions = carried ? (details[key] ?? []) : [];
     const movement =
       opening +
+      sum(deductions.map((deduction) => deduction.amount)) +
       (rule ? categoryTotal(rule.adds ?? []) - categoryTotal(rule.uses) : 0);
 
-    const carried = carriedItems.includes(key);
     // The first book year has no Neraca before it: its typed amount is the
     // 1 January balance itself.
     const firstYear =
@@ -629,7 +733,9 @@ export function balanceSheetAt(
                 ? "Diisi manual"
                 : firstYear
                   ? "Saldo 1 Januari"
-                  : "Tambahan saat RAT",
+                  : key === BalanceSheetItem.TaxPayable
+                    ? "PPh dari SHU"
+                    : "Tambahan saat RAT",
               amount: item(key),
             },
           ]
@@ -640,6 +746,13 @@ export function balanceSheetAt(
             ...categoryParts(rule.uses, -1),
           ]
         : []),
+      // Last, as the sheet writes a potongan under the box's rows.
+      ...deductions.map((deduction, index) => ({
+        label: deduction.name,
+        amount: deduction.amount,
+        date: deduction.loanDate ?? undefined,
+        deduction: index,
+      })),
     ];
 
     return {
@@ -772,6 +885,7 @@ export function balanceSheetAt(
         typed(BalanceSheetItem.EducationFund),
         typed(BalanceSheetItem.SocialFund),
         typed(BalanceSheetItem.PmdkFund),
+        typed(BalanceSheetItem.TaxPayable),
       ],
     ),
     section(

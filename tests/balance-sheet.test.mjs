@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { balanceSheetAt, openingLedger } =
+const { adjustmentLines, balanceSheetAt, openingLedger, shuDistribution } =
   await import("../src/balance-sheet.ts");
 
 const row = (businessDate, componentType, amount) => ({
@@ -499,4 +499,84 @@ test("On the page each group ends its pos with an empty row; the export has none
     "2. Laba ditahan",
     "3. Laba Tahun",
   ]);
+});
+
+test("Neraca Penyesuaian lists the funds and reserves in the sheet's order", () => {
+  const sheet = balanceSheetAt("2026-02", ledger, cashBook, [], items, details);
+  const lines = adjustmentLines(sheet, 2026);
+
+  assert.deepEqual(
+    lines.map((line) => line.id),
+    [
+      "CAPITAL_RESERVE",
+      "EDUCATION_FUND",
+      "SOCIAL_FUND",
+      "PMDK_FUND",
+      "LOAN_WRITE_OFF_RESERVE",
+      "RAT_RESERVE",
+      "RETAINED_EARNINGS",
+      "TAX_PAYABLE",
+    ],
+  );
+  // The same amounts as on the Neraca, worded as the sheet.
+  const pmdk = lines.find((line) => line.id === "PMDK_FUND");
+  assert.equal(pmdk.amount, lineOf(sheet, "PMDK_FUND").amount);
+  assert.equal(pmdk.label, "Dana PMDK");
+  assert.equal(pmdk.parts[0].label, "s.d. 2025");
+  assert.equal(
+    lines.find((line) => line.id === "LOAN_WRITE_OFF_RESERVE").label,
+    "Cadangan PH",
+  );
+});
+
+test("A potongan under a fund is a part of its own and leaves the typed amount", () => {
+  const prior = { items: { CAPITAL_RESERVE: 1 }, categories: {} };
+  const sheet = balanceSheetAt(
+    "2026-02",
+    ledger,
+    cashBook,
+    [],
+    { RETAINED_EARNINGS: 7_591_369 },
+    { ...details, RETAINED_EARNINGS: [{ name: "Potongan", amount: -500_000 }] },
+    prior,
+  );
+  const line = lineOf(sheet, "RETAINED_EARNINGS");
+
+  assert.equal(line.amount, 7_591_369 - 500_000 - 1_000_000);
+  assert.deepEqual(
+    line.parts.map((part) => [part.label, part.amount]),
+    [
+      ["Saldo 1 Januari", 0],
+      ["Tambahan saat RAT", 7_591_369],
+      // The Buku Kas row (no uraian in this ledger).
+      ["Tanpa uraian", -1_000_000],
+      ["Potongan", -500_000],
+    ],
+  );
+  // Typing the line on the Neraca still saves only the tambahan.
+  assert.deepEqual(line.edit, {
+    kind: "item",
+    key: "RETAINED_EARNINGS",
+    offset: -1_500_000,
+  });
+});
+
+test("Bagan Laba / Rugi (SHU) splits last year's SHU as the sheet", () => {
+  const box = shuDistribution(75_913_690, 2026);
+  const amounts = Object.fromEntries(
+    box.parts.map((part) => [part.label, Math.round(part.amount)]),
+  );
+
+  assert.equal(amounts["31 Des 2025"], 75_913_690);
+  assert.equal(amounts["Laba ditahan 10%"], -7_591_369);
+  assert.equal(amounts["PPh 1%"], -683_223);
+  assert.equal(amounts["Dana Anggota (SHU) 60%"], -40_583_459);
+  assert.equal(amounts["Cadangan Modal 10%"], -6_763_910);
+  assert.equal(amounts["Dana PMDK 5%"], -3_381_955);
+  // Both sides add up to the SHU: nothing is left.
+  const left = box.parts.filter((part) => part.amount < 0);
+  assert.equal(
+    Math.round(-left.reduce((total, part) => total + part.amount, 0)),
+    75_913_690,
+  );
 });
