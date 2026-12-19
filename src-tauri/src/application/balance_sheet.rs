@@ -36,6 +36,8 @@ pub(crate) const BALANCE_SHEET_ITEMS: &[&str] = &[
     "EDUCATION_FUND",
     "SOCIAL_FUND",
     "PMDK_FUND",
+    // PPh of the SHU, held until paid (NERACA PENYESUAIAN box PPh)
+    "TAX_PAYABLE",
     // Modal sendiri
     "RAT_RESERVE",
     "LOAN_WRITE_OFF_RESERVE",
@@ -120,15 +122,27 @@ pub(crate) async fn get_balance_sheet(
         });
     }
 
+    // A typed line plus the potongan typed under it (Neraca Penyesuaian); the
+    // rincian of a list line is not a typed amount.
+    let list_keys = LIST_ITEMS
+        .iter()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let prior_items_sql = format!(
+        "SELECT key, SUM(amount) AS amount FROM (
+           SELECT item_key AS key, amount
+           FROM balance_sheet_items
+           WHERE company_id = ?1 AND year < ?2
+           UNION ALL
+           SELECT item_key AS key, amount
+           FROM balance_sheet_details
+           WHERE company_id = ?1 AND year < ?2 AND item_key NOT IN ({list_keys})
+         )
+         GROUP BY key"
+    );
     let prior_items = sums(
-        sqlx::query(
-            "SELECT item_key AS key, SUM(amount) AS amount
-             FROM balance_sheet_items
-             WHERE company_id = ? AND year < ?
-             GROUP BY item_key",
-        )
-        .bind(company_id)
-        .bind(year),
+        sqlx::query(&prior_items_sql).bind(company_id).bind(year),
         pool,
     )
     .await?;
@@ -199,10 +213,13 @@ pub(crate) async fn set_balance_sheet(
         return Err(format!("Pos neraca {key} diisi lewat rinciannya."));
     }
 
+    // A pos of a list is its name; a potongan under a fund (Neraca
+    // Penyesuaian) may have none, as on the sheet.
     if input
         .details
-        .values()
-        .flatten()
+        .iter()
+        .filter(|(key, _)| LIST_ITEMS.contains(&key.as_str()))
+        .flat_map(|(_, rows)| rows)
         .any(|detail| detail.name.trim().is_empty())
     {
         return Err("Nama rincian wajib diisi".to_string());
@@ -482,13 +499,18 @@ mod tests {
                 items(2029, "DEBT_PPBRI", 10_000_000),
                 items(2030, "DEBT_PPBRI", 2_000_000),
                 items(2031, "DEBT_PPBRI", 500_000),
+                // A potongan under a typed line carries with it; the rincian
+                // of a list line does not.
+                rincian("DEBT_PPBRI", vec![detail("Potongan", -300_000, None)]),
+                rincian("OTHER_LOANS", vec![detail("Peminjam", 9, None)]),
             ] {
                 set_balance_sheet(input, "default", &pool).await.unwrap();
             }
 
             let sheet = get_balance_sheet("default", 2031, &pool).await.unwrap();
             assert_eq!(sheet.items.get("DEBT_PPBRI"), Some(&500_000));
-            assert_eq!(sheet.prior_items.get("DEBT_PPBRI"), Some(&12_000_000));
+            assert_eq!(sheet.prior_items.get("DEBT_PPBRI"), Some(&11_700_000));
+            assert_eq!(sheet.prior_items.get("OTHER_LOANS"), None);
 
             let first = get_balance_sheet("default", 2029, &pool).await.unwrap();
             assert!(first.prior_items.is_empty());
@@ -544,6 +566,17 @@ mod tests {
             )
             .await
             .is_err());
+
+            // A potongan under a fund needs no name.
+            set_balance_sheet(
+                rincian("RETAINED_EARNINGS", vec![detail("", -500_000, None)]),
+                "default",
+                &pool,
+            )
+            .await
+            .unwrap();
+            let sheet = get_balance_sheet("default", 2030, &pool).await.unwrap();
+            assert_eq!(sheet.details["RETAINED_EARNINGS"][0].name, "");
         });
     }
 

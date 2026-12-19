@@ -109,6 +109,7 @@ export const CashCategory = {
   CashBondRepayment: "BAYAR_KAS_BON",
   DebtReceived: "TERIMA_HUTANG",
   DebtRepayment: "CICIL_HUTANG",
+  TaxPayment: "BAYAR_TITIPAN_PAJAK",
 } as const;
 
 export type CashCategory = (typeof CashCategory)[keyof typeof CashCategory];
@@ -287,6 +288,11 @@ export const balanceSheetCategories: readonly {
   {
     value: CashCategory.DebtRepayment,
     label: "Cicil Hutang KOWABRI / PP",
+    direction: TransactionDirection.Out,
+  },
+  {
+    value: CashCategory.TaxPayment,
+    label: "Bayar Titipan Pajak",
     direction: TransactionDirection.Out,
   },
 ];

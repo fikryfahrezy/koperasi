@@ -7,10 +7,12 @@ import SheetAmountInput from "../components/SheetAmountInput.vue";
 import PageHeader from "../components/PageHeader.vue";
 import PageTitleTabs from "../components/PageTitleTabs.vue";
 import BreakdownSheet from "../components/BreakdownSheet.vue";
+import TAccountBox from "../components/TAccountBox.vue";
 import UiSelect from "../components/UiSelect.vue";
 import { useBalanceSheetDrafts } from "../composables/useBalanceSheetDrafts";
 import { useWorkspacePageState } from "../composables/useWorkspacePageState";
 import {
+  adjustmentLines,
   BalanceSheetItem,
   balanceSheetAt,
   cashAndBankAt,
@@ -18,10 +20,12 @@ import {
   otherLoansPerPerson,
   previousYearLedger,
   sheetRows,
+  shuDistribution,
 } from "../balance-sheet";
 import { balanceSheetSheet } from "../balance-sheet-export";
 
 import {
+  type BalanceSheetDetail,
   Channel,
   formatPeriod,
   formatSheetNumber,
@@ -35,7 +39,11 @@ import {
 
 const pageState = useWorkspacePageState("/balance-sheet");
 
-const BalanceSheetView = { Sheet: "sheet", Breakdown: "breakdown" } as const;
+const BalanceSheetView = {
+  Sheet: "sheet",
+  Adjustments: "adjustments",
+  Breakdown: "breakdown",
+} as const;
 type BalanceSheetView =
   (typeof BalanceSheetView)[keyof typeof BalanceSheetView];
 
@@ -46,6 +54,7 @@ const view = pageState.field<BalanceSheetView>(
 
 const viewTabs = [
   { value: BalanceSheetView.Sheet, label: "Neraca" },
+  { value: BalanceSheetView.Adjustments, label: "Neraca Penyesuaian" },
   { value: BalanceSheetView.Breakdown, label: "Rincian" },
 ];
 const { loans, selectedYear, refresh } = useKoperasiStore();
@@ -89,6 +98,7 @@ const {
   withDraftLists,
   columnYears,
   commitCell,
+  setList,
   renamePos,
   addPos,
   removePos,
@@ -180,6 +190,59 @@ const breakdownSides = computed(() => [
   },
 ]);
 
+// Tab Neraca Penyesuaian: the funds and reserves of the month shown, each as
+// a box of saldo, tambahan saat RAT, and pemakaian from Buku Kas.
+// Bagan Laba / Rugi (SHU): Laba Tahun of last year's Neraca, as split at
+// the RAT this year.
+const shuBox = computed(() => {
+  const shu =
+    previous.value.liabilities
+      .flatMap((section) => section.lines)
+      .find((line) => line.id === "net-income")?.amount ?? 0;
+
+  return shu ? shuDistribution(shu, selectedYear.value) : undefined;
+});
+
+const adjustments = computed(() =>
+  adjustmentLines(current.value, selectedYear.value),
+);
+
+// Potongan of a fund in the year shown (as the sheet writes a deduction
+// under a box): typed as shown, "-" for a deduction, saved with Simpan.
+const deductionsOf = (key: string) =>
+  withDraftLists(selectedYear.value, balanceSheetDetails.value)[key] ?? [];
+
+function setDeductions(key: string, list: BalanceSheetDetail[]) {
+  setList(selectedYear.value, key as BalanceSheetItem, list);
+}
+
+function changeDeduction(
+  key: string,
+  index: number,
+  change: Partial<BalanceSheetDetail>,
+) {
+  setDeductions(
+    key,
+    deductionsOf(key).map((deduction, at) =>
+      at === index ? { ...deduction, ...change } : deduction,
+    ),
+  );
+}
+
+function addDeduction(key: string) {
+  setDeductions(key, [
+    ...deductionsOf(key),
+    { name: "", amount: 0, loanDate: null, note: "" },
+  ]);
+}
+
+function removeDeduction(key: string, index: number) {
+  setDeductions(
+    key,
+    deductionsOf(key).filter((_, at) => at !== index),
+  );
+}
+
 const differences = computed(() => [
   previous.value.difference,
   current.value.difference,
@@ -264,6 +327,61 @@ const exportSheet = () => {
     <section v-else-if="!periods.length" class="panel balance-empty">
       <strong>Belum ada data untuk {{ selectedYear }}</strong>
     </section>
+
+    <template v-else-if="view === BalanceSheetView.Adjustments">
+      <section class="panel adjustments">
+        <header class="adjustments__title">
+          <strong>NERACA PENYESUAIAN</strong>
+          <u>POSISI {{ lastDay(selectedPeriod).toUpperCase() }}</u>
+        </header>
+        <div v-if="shuBox" class="adjustments__box adjustments__box--shu">
+          <TAccountBox
+            :label="shuBox.label"
+            :amount="shuBox.amount"
+            :parts="shuBox.parts"
+          />
+        </div>
+        <div
+          v-for="line in adjustments"
+          :key="line.id"
+          class="adjustments__box"
+        >
+          <TAccountBox
+            :label="line.label"
+            :amount="line.amount"
+            :parts="line.parts"
+            editable
+            @change="(at, change) => changeDeduction(line.id, at, change)"
+            @remove="(at) => removeDeduction(line.id, at)"
+            @add="addDeduction(line.id)"
+          />
+        </div>
+      </section>
+      <div v-if="hasChanges" class="balance-changes" role="status">
+        <span>
+          Ada perubahan yang belum disimpan.
+          <small v-if="saveError" class="balance-changes__error">
+            Gagal disimpan — {{ saveError }}
+          </small>
+        </span>
+        <button
+          class="button"
+          type="button"
+          :disabled="savingChanges"
+          @click="discardChanges"
+        >
+          Batal
+        </button>
+        <button
+          class="button button--primary"
+          type="button"
+          :disabled="savingChanges"
+          @click="saveChanges"
+        >
+          {{ savingChanges ? "Menyimpan..." : "Simpan" }}
+        </button>
+      </div>
+    </template>
 
     <template v-else-if="view === BalanceSheetView.Breakdown">
       <p v-if="hasChanges" class="balance-check" role="status">
@@ -831,5 +949,37 @@ const exportSheet = () => {
   border-top: 2px solid var(--line-strong);
   border-bottom: 0;
   font-weight: 800;
+}
+.adjustments {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  align-items: stretch;
+  gap: 24px 28px;
+  padding: 18px 20px;
+}
+.adjustments__title {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+.adjustments__box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.adjustments__box > :first-child {
+  flex: 1;
+}
+.adjustments__box--shu {
+  grid-column: 1 / -1;
+  width: min(100%, 720px);
+  justify-self: center;
+}
+@media (max-width: 900px) {
+  .adjustments {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

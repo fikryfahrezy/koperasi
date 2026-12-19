@@ -57,6 +57,7 @@ const fundUses = new Set<string>([
   CashCategory.RatReserveUse,
   CashCategory.RetainedEarningsUse,
   CashCategory.ShuPayout,
+  CashCategory.TaxPayment,
 ]);
 
 const bondsAndDebt = new Set<string>([

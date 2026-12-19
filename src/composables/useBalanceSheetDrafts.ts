@@ -206,6 +206,8 @@ export function useBalanceSheetDrafts(saved: {
     withDraftLists,
     columnYears,
     commitCell,
+    /** Replaces one list of a book year (potongan of a fund). */
+    setList: saveList,
     renamePos,
     addPos,
     removePos,
