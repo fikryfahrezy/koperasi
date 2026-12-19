@@ -208,7 +208,7 @@ const adjustments = computed(() =>
 );
 
 // Potongan of a fund in the year shown (as the sheet writes a deduction
-// under a box): typed as shown, "-" for a deduction, saved with Simpan.
+// under a box): the amount taken off, with or without "-", saved with Simpan.
 const deductionsOf = (key: string) =>
   withDraftLists(selectedYear.value, balanceSheetDetails.value)[key] ?? [];
 

@@ -36,9 +36,9 @@ const left = computed(() =>
 );
 const right = computed(() => shown.value.filter((part) => part.amount > 0));
 
-// Typed as shown: on the left a potongan is the amount taken off.
+// On the left a potongan is the amount taken off, typed with or without "-".
 function commitAmount(side: number, index: number, value: number) {
-  emit("change", index, { amount: side === 0 ? -value : value });
+  emit("change", index, { amount: side === 0 ? -Math.abs(value) : value });
 }
 
 function commitName(index: number, before: string, event: Event) {
