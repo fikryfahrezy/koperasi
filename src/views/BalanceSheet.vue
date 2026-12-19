@@ -229,10 +229,14 @@ function changeDeduction(
   );
 }
 
-function addDeduction(key: string) {
+// From the empty row of a box: its keterangan or its amount typed.
+function addDeduction(
+  key: string,
+  { name = "", amount = 0 }: { name?: string; amount?: number },
+) {
   setDeductions(key, [
     ...deductionsOf(key),
-    { name: "", amount: 0, loanDate: null, note: "" },
+    { name, amount, loanDate: null, note: "" },
   ]);
 }
 
@@ -353,7 +357,7 @@ const exportSheet = () => {
             editable
             @change="(at, change) => changeDeduction(line.id, at, change)"
             @remove="(at) => removeDeduction(line.id, at)"
-            @add="addDeduction(line.id)"
+            @add="(added) => addDeduction(line.id, added)"
           />
         </div>
       </section>

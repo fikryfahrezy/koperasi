@@ -2,7 +2,8 @@
 // One box of NERACA PENYESUAIAN as the sheet draws it: a T with what takes
 // from the line (pemakaian, potongan) on the left and what it holds (saldo,
 // tambahan) on the right, both added up, and the saldo under them. With
-// `editable`, its potongan are edited in place (saved with Simpan).
+// `editable`, its potongan are edited in place (saved with Simpan), and the
+// left side ends with an empty row where typing adds one.
 import { computed } from "vue";
 import { X } from "lucide-vue-next";
 import type { LinePart } from "../balance-sheet";
@@ -19,7 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   change: [index: number, change: { name?: string; amount?: number }];
   remove: [index: number];
-  add: [];
+  add: [added: { name?: string; amount?: number }];
 }>();
 
 // A new potongan stays shown at 0 until its amount is typed.
@@ -50,6 +51,19 @@ function commitName(index: number, before: string, event: Event) {
   element.textContent = name;
   if (name !== before) emit("change", index, { name });
 }
+// The empty row: a keterangan or an amount typed adds the potongan, and a
+// new empty row follows it.
+function addName(event: Event) {
+  const element = event.target as HTMLElement;
+  const name = (element.textContent ?? "").trim();
+  element.textContent = "";
+  if (name) emit("add", { name });
+}
+
+function addAmount(value: number) {
+  if (value) emit("add", { amount: -Math.abs(value) });
+}
+
 const total = (parts: LinePart[]) =>
   parts.reduce((sum, part) => sum + part.amount, 0);
 </script>
@@ -110,16 +124,29 @@ const total = (parts: LinePart[]) =>
                 <td class="num-cell">{{ formatSheetNumber(part.amount) }}</td>
               </template>
             </tr>
+            <tr v-if="editable && at === 0">
+              <td class="t-account__date"></td>
+              <td class="t-account__edit">
+                <span
+                  class="t-account__name"
+                  contenteditable="true"
+                  role="textbox"
+                  :aria-label="`Keterangan potongan baru ${label}`"
+                  title="Potongan baru: isi keterangan atau jumlahnya"
+                  @keydown.enter.prevent="($event.target as HTMLElement).blur()"
+                  @blur="addName"
+                ></span>
+              </td>
+              <td class="num-cell">
+                <SheetAmountInput
+                  :value="0"
+                  :label="`Potongan baru ${label}`"
+                  @commit="addAmount"
+                />
+              </td>
+            </tr>
           </tbody>
         </table>
-        <button
-          v-if="editable && at === 0"
-          class="t-account__add"
-          type="button"
-          @click="emit('add')"
-        >
-          + Potongan
-        </button>
         <!-- The totals sit at the foot of the box, level with the boxes
              beside it, as the sheet draws its T down to one row. -->
         <div class="t-account__total num-cell">
@@ -199,15 +226,12 @@ const total = (parts: LinePart[]) =>
 .t-account__name:focus {
   border-bottom-color: var(--ink);
 }
-.t-account__remove,
-.t-account__add {
+.t-account__remove {
   border: 0;
   background: transparent;
   color: var(--soft);
   font: inherit;
   cursor: pointer;
-}
-.t-account__remove {
   display: inline-flex;
   padding: 2px;
   visibility: hidden;
@@ -218,20 +242,6 @@ const total = (parts: LinePart[]) =>
 }
 .t-account__remove:hover {
   color: var(--red);
-}
-.t-account__add {
-  align-self: flex-start;
-  padding: 3px 6px;
-  font-size: 11px;
-  opacity: 0;
-}
-.t-account:hover .t-account__add,
-.t-account__add:focus-visible {
-  opacity: 1;
-}
-.t-account__add:hover {
-  color: inherit;
-  text-decoration: underline;
 }
 .t-account__total {
   margin-top: auto;
