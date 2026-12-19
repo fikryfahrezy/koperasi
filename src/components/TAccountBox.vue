@@ -4,7 +4,7 @@
 // tambahan) on the right, both added up, and the saldo under them. With
 // `editable`, its potongan are edited in place (saved with Simpan), and the
 // left side ends with an empty row where typing adds one.
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { X } from "lucide-vue-next";
 import type { LinePart } from "../balance-sheet";
 import { formatDate, formatSheetNumber } from "../store/koperasi";
@@ -52,16 +52,42 @@ function commitName(index: number, before: string, event: Event) {
   if (name !== before) emit("change", index, { name });
 }
 // The empty row: a keterangan or an amount typed adds the potongan, and a
-// new empty row follows it.
+// new empty row follows it. In an array, as the row is inside a v-for.
+const emptyRow = ref<HTMLElement[]>([]);
+
+// Going on to the other field of the empty row means that field of the
+// potongan just added (the row above), not one more potongan.
+function followAdded() {
+  const follow = () => {
+    const row = emptyRow.value[0];
+    const focused = document.activeElement;
+    if (!row || !focused || !row.contains(focused)) return;
+
+    row.previousElementSibling
+      ?.querySelector<HTMLElement>(
+        focused instanceof HTMLInputElement ? "input" : ".t-account__name",
+      )
+      ?.focus();
+  };
+
+  // Two frames: SheetAmountInput selects its text in the first one, which
+  // would take the focus back.
+  requestAnimationFrame(() => requestAnimationFrame(follow));
+}
+
 function addName(event: Event) {
   const element = event.target as HTMLElement;
   const name = (element.textContent ?? "").trim();
   element.textContent = "";
-  if (name) emit("add", { name });
+  if (!name) return;
+  emit("add", { name });
+  followAdded();
 }
 
 function addAmount(value: number) {
-  if (value) emit("add", { amount: -Math.abs(value) });
+  if (!value) return;
+  emit("add", { amount: -Math.abs(value) });
+  followAdded();
 }
 
 const total = (parts: LinePart[]) =>
@@ -124,7 +150,7 @@ const total = (parts: LinePart[]) =>
                 <td class="num-cell">{{ formatSheetNumber(part.amount) }}</td>
               </template>
             </tr>
-            <tr v-if="editable && at === 0">
+            <tr v-if="editable && at === 0" ref="emptyRow">
               <td class="t-account__date"></td>
               <td class="t-account__edit">
                 <span
