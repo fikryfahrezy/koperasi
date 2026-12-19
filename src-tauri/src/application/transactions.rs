@@ -10,8 +10,8 @@ use super::transaction_groups::deletion_set;
 use crate::{
     contracts::{AppSnapshot, CashEntryInput, ReverseTransactionInput},
     domain::{
-        cash_category, timestamp_id, validate_business_date, AuditAction, AuditEntityType, Channel,
-        ComponentType, TransactionDirection,
+        cash_category, savings_book_category, timestamp_id, validate_business_date, AuditAction,
+        AuditEntityType, Channel, ComponentType, TransactionDirection,
     },
 };
 
@@ -236,14 +236,25 @@ pub(crate) async fn post_cash_entry(
     let channel = Channel::try_from(input.channel.as_str())?;
 
     // Optional Buku Kas category column; rows without one are plain cash movements.
-    // Kas Buku Tabungan movements have no category.
+    // Kas Buku Tabungan movements take one of its own categories, or none.
     let (component_type, label) = match input.category.trim() {
         "" if channel == Channel::SavingsBook => match direction {
             TransactionDirection::In => (ComponentType::SavingsBookIn, "Tabungan masuk"),
             TransactionDirection::Out => (ComponentType::SavingsBookOut, "Tabungan keluar"),
         },
-        _ if channel == Channel::SavingsBook => {
-            return Err("Mutasi Kas Buku Tabungan tidak memakai kategori.".into())
+        code if channel == Channel::SavingsBook => {
+            let component_type = ComponentType::try_from(code)?;
+            let (label, only) = savings_book_category(component_type)
+                .ok_or("Kategori Kas Buku Tabungan tidak valid.")?;
+
+            if only != direction {
+                return Err(match only {
+                    TransactionDirection::In => format!("{label} hanya untuk tabungan masuk."),
+                    TransactionDirection::Out => format!("{label} hanya untuk tabungan keluar."),
+                });
+            }
+
+            (component_type, label)
         }
         "" => (ComponentType::Cash, "Mutasi kas"),
         code => {

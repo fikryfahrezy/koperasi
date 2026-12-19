@@ -13,6 +13,8 @@ import {
   Channel,
   formatDate,
   type PostingOptions,
+  SavingsBookCategory,
+  savingsBookCategories,
   TransactionDirection,
   useBalanceSheetOf,
   useCashBookOf,
@@ -22,8 +24,14 @@ import {
 import type { WorkspacePageState } from "../useWorkspacePageState";
 
 // Kategori option for Kas Buku Tabungan movements that do not touch Saldo Kas;
-// posted on the TABUNGAN channel without a Buku Kas category.
+// posted on the TABUNGAN channel without a category. The Kas Buku Tabungan
+// categories (`savingsBookCategories`) go on that channel too.
 const SAVINGS_BOOK_ONLY = "SAVINGS_BOOK_ONLY";
+
+const savingsBookValues = new Set<string>([
+  SAVINGS_BOOK_ONLY,
+  ...savingsBookCategories.map((option) => option.value),
+]);
 
 // Bayar Kas Bon option for a payment that names none of the bons.
 const NO_BON = "NO_BON";
@@ -74,9 +82,10 @@ const groupOf = (value: string) =>
         ? CategoryGroup.BondsAndDebt
         : CategoryGroup.CashAndSavings;
 
-const cashCategoryDescriptions: string[] = cashCategories.flatMap((option) =>
-  option.description ? [option.description] : [],
-);
+const cashCategoryDescriptions: string[] = [
+  ...cashCategories,
+  ...savingsBookCategories,
+].flatMap((option) => (option.description ? [option.description] : []));
 
 /** Kas masuk and Kas keluar: any other Buku Kas movement, or a Kas Buku
  * Tabungan movement that does not touch Saldo Kas. */
@@ -88,7 +97,11 @@ export function useCashForm(
   const { postCashEntry, selectedYear } = useKoperasiStore();
 
   const otherForm = pageState.field("otherForm", () => ({
-    category: "" as CashCategory | typeof SAVINGS_BOOK_ONLY | "",
+    category: "" as
+      | CashCategory
+      | SavingsBookCategory
+      | typeof SAVINGS_BOOK_ONLY
+      | "",
     description: "",
     amount: 0,
     /** Bayar Kas Bon: whose bons it pays (`NO_BON`: no bon named). */
@@ -102,8 +115,8 @@ export function useCashForm(
   // Jumlah is what it pays of them together.
   const cashDirection = computed(direction);
 
-  const isSavingsBook = computed(
-    () => otherForm.value.category === SAVINGS_BOOK_ONLY,
+  const isSavingsBook = computed(() =>
+    savingsBookValues.has(otherForm.value.category),
   );
 
   // A draft saved before these fields existed lacks them.
@@ -245,7 +258,11 @@ export function useCashForm(
   const cashCategoryOptions = computed(() => [
     { value: "", label: "Tanpa kategori" },
     ...[
-      ...[...cashCategories, ...balanceSheetCategories].filter(
+      ...[
+        ...cashCategories,
+        ...balanceSheetCategories,
+        ...savingsBookCategories,
+      ].filter(
         (option) =>
           !option.direction || option.direction === cashDirection.value,
       ),
@@ -279,9 +296,10 @@ export function useCashForm(
     )
       form.category = "";
 
-    // Fill in the sheet's Uraian for the transfer categories, without
+    // Fill in the sheet's Uraian for the transfer and Kas Buku Tabungan
+    // categories, without
     // overwriting text the user typed.
-    const selected = cashCategories.find(
+    const selected = [...cashCategories, ...savingsBookCategories].find(
       (option) => option.value === form.category,
     );
 
@@ -313,7 +331,10 @@ export function useCashForm(
     return postCashEntry(
       {
         direction: cashDirection.value,
-        category: savingsBook ? "" : (form.category as CashCategory | ""),
+        category:
+          form.category === SAVINGS_BOOK_ONLY
+            ? ""
+            : (form.category as CashCategory | SavingsBookCategory | ""),
         description: form.description.trim(),
         amount: form.amount,
         ...(bonParts.value.length ? { bonPayments: bonParts.value } : {}),

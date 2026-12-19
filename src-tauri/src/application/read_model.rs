@@ -524,8 +524,8 @@ pub(crate) async fn get_cash_book(
         sqlx::query_as::<_, (String, i64, i64)>(&format!(
             "SELECT
                  c.transaction_id,
-                 SUM(CASE WHEN c.component_type IN (?, ?) THEN c.amount ELSE 0 END),
-                 SUM(CASE WHEN c.component_type IN (?, ?) THEN c.amount ELSE 0 END)
+                 SUM(CASE WHEN c.component_type IN (?, ?, ?, ?) THEN c.amount ELSE 0 END),
+                 SUM(CASE WHEN c.component_type IN (?, ?, ?) THEN c.amount ELSE 0 END)
              FROM transaction_components c
              JOIN transactions t ON t.company_id = c.company_id AND t.id = c.transaction_id
              WHERE c.company_id = ? AND {filter}
@@ -533,8 +533,11 @@ pub(crate) async fn get_cash_book(
         ))
         .bind(ComponentType::CashTopUpFromSavingsBook.as_str())
         .bind(ComponentType::SavingsBookOut.as_str())
+        .bind(ComponentType::SavingsBookInterestTax.as_str())
+        .bind(ComponentType::SavingsBookAdminFee.as_str())
         .bind(ComponentType::TransferToSavingsBook.as_str())
         .bind(ComponentType::SavingsBookIn.as_str())
+        .bind(ComponentType::SavingsBookInterest.as_str())
         .bind(company_id)
         .bind(channel.as_str())
         .bind(listed_channel.as_str())

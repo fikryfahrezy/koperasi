@@ -113,6 +113,45 @@ export const CashCategory = {
 
 export type CashCategory = (typeof CashCategory)[keyof typeof CashCategory];
 
+// Kas Buku Tabungan category codes (TABUNGAN channel): the bank's interest on
+// the savings book and what it deducts. Same list as `SAVINGS_BOOK_CATEGORIES`
+// in the backend.
+export const SavingsBookCategory = {
+  Interest: "BUNGA_TABUNGAN",
+  InterestTax: "PAJAK_BUNGA_TABUNGAN",
+  AdminFee: "ADMIN_TABUNGAN",
+} as const;
+
+export type SavingsBookCategory =
+  (typeof SavingsBookCategory)[keyof typeof SavingsBookCategory];
+
+// Each for one direction, with the Uraian of the bank savings book rows.
+export const savingsBookCategories: readonly {
+  value: SavingsBookCategory;
+  label: string;
+  direction: TransactionDirection;
+  description: string;
+}[] = [
+  {
+    value: SavingsBookCategory.Interest,
+    label: "Bunga tabungan",
+    direction: TransactionDirection.In,
+    description: "Bunga tabungan",
+  },
+  {
+    value: SavingsBookCategory.InterestTax,
+    label: "Pajak bunga tabungan",
+    direction: TransactionDirection.Out,
+    description: "Pajak bunga tabungan",
+  },
+  {
+    value: SavingsBookCategory.AdminFee,
+    label: "Biaya admin tabungan",
+    direction: TransactionDirection.Out,
+    description: "Biaya admin tabungan",
+  },
+];
+
 // Buku Kas categories: the cash transfers (each for one direction, with the
 // sheet's Uraian text), then the expense columns of Buku Kas TAHUN 2026 in sheet order,
 // which on the sheet are only ever cash out (Debet).
@@ -448,8 +487,9 @@ export interface PostingOptions {
 
 export interface CashEntryInput {
   direction: TransactionDirection;
-  /** Empty when no Buku Kas category column applies. */
-  category: CashCategory | "";
+  /** Empty when no Buku Kas category column applies. A Kas Buku Tabungan
+   * category goes with the TABUNGAN channel. */
+  category: CashCategory | SavingsBookCategory | "";
   description: string;
   amount: number;
   /** Bayar Kas Bon: how much of it pays each bon of Piutang Lainnya; they
