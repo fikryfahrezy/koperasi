@@ -131,6 +131,11 @@ string_enum!(ComponentType {
     // Kas Buku Tabungan in/out that does not touch cash (TABUNGAN channel).
     SavingsBookIn => "TABUNGAN_MASUK",
     SavingsBookOut => "TABUNGAN_KELUAR",
+    // Kas Buku Tabungan categories (TABUNGAN channel): the bank's interest on
+    // the savings book and what it deducts, none of which touches cash.
+    SavingsBookInterest => "BUNGA_TABUNGAN",
+    SavingsBookInterestTax => "PAJAK_BUNGA_TABUNGAN",
+    SavingsBookAdminFee => "ADMIN_TABUNGAN",
     // Kas Buku Tabungan balance at the start of tracking (NON_KAS, outside Buku Kas).
     SavingsBookOpening => "SAVINGS_BOOK_OPENING",
     // Expense category columns of Buku Kas TAHUN 2026.
@@ -228,6 +233,37 @@ pub(crate) const BALANCE_SHEET_CATEGORIES: [(ComponentType, &str, TransactionDir
         TransactionDirection::Out,
     ),
 ];
+
+/// Kas Buku Tabungan categories, each for one direction: the rows of the bank
+/// savings book that are not transfers with Kas.
+pub(crate) const SAVINGS_BOOK_CATEGORIES: [(ComponentType, &str, TransactionDirection); 3] = [
+    (
+        ComponentType::SavingsBookInterest,
+        "Bunga tabungan",
+        TransactionDirection::In,
+    ),
+    (
+        ComponentType::SavingsBookInterestTax,
+        "Pajak bunga tabungan",
+        TransactionDirection::Out,
+    ),
+    (
+        ComponentType::SavingsBookAdminFee,
+        "Biaya admin tabungan",
+        TransactionDirection::Out,
+    ),
+];
+
+/// The Kas Buku Tabungan category of a component type with its label and the
+/// direction it is for.
+pub(crate) fn savings_book_category(
+    component_type: ComponentType,
+) -> Option<(&'static str, TransactionDirection)> {
+    SAVINGS_BOOK_CATEGORIES
+        .iter()
+        .find(|(category, _, _)| *category == component_type)
+        .map(|(_, label, direction)| (*label, *direction))
+}
 
 /// The Buku Kas category of a component type with its label, and the one
 /// direction it is for (None: any direction).

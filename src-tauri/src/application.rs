@@ -181,6 +181,104 @@ mod tests {
     }
 
     #[test]
+    fn savings_book_categories_move_the_bank_by_their_direction() {
+        tauri::async_runtime::block_on(async {
+            let pool = crate::database::memory_pool().await;
+
+            let entry = |direction: TransactionDirection, category: ComponentType, amount: i64| {
+                CashEntryInput {
+                    direction: direction.as_str().into(),
+                    category: category.as_str().into(),
+                    description: "Mutasi bank".into(),
+                    amount,
+                    channel: Channel::SavingsBook.as_str().into(),
+                    business_date: DATE.into(),
+                    bon_payments: Vec::new(),
+                }
+            };
+
+            for (direction, category, amount) in [
+                (
+                    TransactionDirection::In,
+                    ComponentType::SavingsBookInterest,
+                    1_921,
+                ),
+                (
+                    TransactionDirection::Out,
+                    ComponentType::SavingsBookInterestTax,
+                    384,
+                ),
+                (
+                    TransactionDirection::Out,
+                    ComponentType::SavingsBookAdminFee,
+                    8_000,
+                ),
+            ] {
+                post_cash_entry(entry(direction, category, amount), "default", &pool)
+                    .await
+                    .unwrap();
+            }
+
+            // Each category is for one direction only.
+            for (direction, category, error) in [
+                (
+                    TransactionDirection::Out,
+                    ComponentType::SavingsBookInterest,
+                    "Bunga tabungan hanya untuk tabungan masuk.",
+                ),
+                (
+                    TransactionDirection::In,
+                    ComponentType::SavingsBookAdminFee,
+                    "Biaya admin tabungan hanya untuk tabungan keluar.",
+                ),
+            ] {
+                assert_eq!(
+                    post_cash_entry(entry(direction, category, 1), "default", &pool)
+                        .await
+                        .err()
+                        .unwrap(),
+                    error
+                );
+            }
+
+            // A Kas Buku Tabungan category is not a Buku Kas (cash) category.
+            let mut cash = entry(
+                TransactionDirection::In,
+                ComponentType::SavingsBookInterest,
+                1,
+            );
+            cash.channel = Channel::Cash.as_str().into();
+            assert!(post_cash_entry(cash, "default", &pool).await.is_err());
+
+            let book = get_cash_book("default", 2026, Channel::Cash.as_str(), &pool)
+                .await
+                .unwrap();
+
+            let rows: Vec<_> = book
+                .rows
+                .iter()
+                .map(|row| {
+                    (
+                        row.balance,
+                        row.savings_book_out,
+                        row.savings_book_in,
+                        row.transaction.components[0].label.clone(),
+                    )
+                })
+                .collect();
+
+            assert_eq!(
+                rows,
+                vec![
+                    (0, 0, 1_921, "Bunga tabungan".to_string()),
+                    (0, 384, 0, "Pajak bunga tabungan".to_string()),
+                    (0, 8_000, 0, "Biaya admin tabungan".to_string()),
+                ]
+            );
+        });
+    }
+
+    #[test]
     fn member_number_is_unique_per_company_and_editable() {
         tauri::async_runtime::block_on(async {
             let pool = crate::database::memory_pool().await;
