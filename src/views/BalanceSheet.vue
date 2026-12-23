@@ -711,6 +711,12 @@ const exportSheet = () => {
                 {{ formatSheetNumber(current.income.provision) }}
               </td>
             </tr>
+            <tr v-if="current.income.otherIncome !== 0">
+              <td>Pendapatan lainnya</td>
+              <td class="num-cell">
+                {{ formatSheetNumber(current.income.otherIncome) }}
+              </td>
+            </tr>
             <tr v-for="expense in current.income.expenses" :key="expense.label">
               <td>{{ expense.label }}</td>
               <td class="num-cell">

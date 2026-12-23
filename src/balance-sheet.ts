@@ -12,6 +12,8 @@ import {
   type Loan,
   LoanGroup,
   type MonthlyLedger,
+  SavingsBookCategory,
+  savingsBookCategories,
   TransactionStatus,
 } from "./store/koperasi";
 
@@ -73,7 +75,7 @@ export type BalanceSheetItem =
   (typeof BalanceSheetItem)[keyof typeof BalanceSheetItem];
 
 /** The typed Biaya of a book year whose transactions are not in the app. */
-export const typedExpenseKey = (category: CashCategory) =>
+export const typedExpenseKey = (category: CashCategory | SavingsBookCategory) =>
   `EXPENSE_${category}`;
 
 /** Key of the bank adjustment typed for the end of `period` ("YYYY-MM"):
@@ -246,6 +248,20 @@ export const expenseCategories = cashCategories.filter(
       CashCategory.SocialFund,
       CashCategory.Dekopinda,
     ].includes(category.value as never),
+);
+
+/** Categories of Pendapatan lainnya in Laba Rugi; a new kind of other
+ * income is added here. */
+export const otherIncomeCategories: readonly (
+  | CashCategory
+  | SavingsBookCategory
+)[] = [SavingsBookCategory.Interest];
+
+/** What the bank deducts from Kas Buku Tabungan (pajak bunga tabungan and
+ * biaya admin tabungan): Biaya Lainnya of Laba Rugi. Bunga tabungan is
+ * Pendapatan lainnya. */
+export const savingsBookExpenseCategories = savingsBookCategories.filter(
+  (category) => category.value !== SavingsBookCategory.Interest,
 );
 
 /** Neraca lines carried from the Neraca of last year: their 1 January
@@ -572,22 +588,25 @@ export function balanceSheetAt(
     cashAndBankAt(period, cashBook);
 
   const categoryLabel = new Map(
-    [...cashCategories, ...balanceSheetCategories].map((option) => [
-      option.value as string,
-      option.label,
-    ]),
+    [
+      ...cashCategories,
+      ...balanceSheetCategories,
+      ...savingsBookCategories,
+    ].map((option) => [option.value as string, option.label]),
   );
 
   // Each Buku Kas row of the categories, from January to `period`; `sign`
   // −1 for those that lower the line.
   const categoryParts = (
-    categories: readonly CashCategory[],
+    categories: readonly (CashCategory | SavingsBookCategory)[],
     sign: 1 | -1,
   ): LinePart[] =>
     postedRows.flatMap((row) =>
       row.components
         .filter((part) =>
-          categories.includes(part.componentType as CashCategory),
+          categories.includes(
+            part.componentType as CashCategory | SavingsBookCategory,
+          ),
         )
         .map((part) => ({
           label: row.description || "Tanpa uraian",
@@ -602,16 +621,26 @@ export function balanceSheetAt(
   const bankKey = bankBalanceKey(period);
   const bankAdjustment = items[bankKey] ?? 0;
 
-  // Laba Bersih: Bunga + Provisi from January, less the Buku Kas expenses.
+  // Laba Bersih: Bunga + Provisi + Pendapatan lainnya from January, less the
+  // Buku Kas expenses.
   const monthsSoFar = ledger.loans.filter((row) => row.period <= period);
   const countedInterest = sum(monthsSoFar.map((row) => row.interestPaid));
   const countedProvision = sum(monthsSoFar.map((row) => row.provision));
 
-  const countedExpenses = expenseCategories.map((category) => {
-    const parts = categoryParts([category.value as CashCategory], 1);
+  // Pendapatan lainnya: each row of `otherIncomeCategories`.
+  const otherIncomeParts = categoryParts(otherIncomeCategories, 1);
+  const countedOtherIncome = sum(otherIncomeParts.map((part) => part.amount));
+
+  // The Buku Kas expense columns, then what the bank deducts from Kas Buku
+  // Tabungan (pajak bunga and admin), which Laba Rugi shows in Biaya Lainnya.
+  const countedExpenses = [
+    ...expenseCategories,
+    ...savingsBookExpenseCategories,
+  ].map((category) => {
+    const parts = categoryParts([category.value], 1);
 
     return {
-      category: category.value,
+      category: category.value as CashCategory | SavingsBookCategory,
       label: category.label,
       amount: sum(parts.map((part) => part.amount)),
       /** Each Buku Kas row of the category (tab Rincian of Laba Rugi). */
@@ -636,6 +665,7 @@ export function balanceSheetAt(
   const typedIncome =
     countedInterest === 0 &&
     countedProvision === 0 &&
+    countedOtherIncome === 0 &&
     countedExpenses.every((expense) => expense.amount === 0) &&
     Object.keys(items).some(
       (key) => key.startsWith("INCOME_") || key.startsWith("EXPENSE_"),
@@ -647,6 +677,7 @@ export function balanceSheetAt(
   const provision = typedIncome
     ? (items[BalanceSheetItem.IncomeProvision] ?? 0)
     : countedProvision;
+  const otherIncome = typedIncome ? 0 : countedOtherIncome;
   const expenses = typedIncome
     ? countedExpenses.map((expense) => {
         const amount = items[typedExpenseKey(expense.category)] ?? 0;
@@ -670,7 +701,7 @@ export function balanceSheetAt(
 
   const cashBondLent = categoryTotal([CashCategory.CashBond]);
   const cashBondRepaid = categoryTotal([CashCategory.CashBondRepayment]);
-  const netIncome = interest + provision - expenseTotal;
+  const netIncome = interest + provision + otherIncome - expenseTotal;
   // 0 means not typed.
   const typedNetIncome = items[BalanceSheetItem.NetIncome] || undefined;
 
@@ -935,6 +966,9 @@ export function balanceSheetAt(
               parts: [
                 { label: "Pendapatan Bunga", amount: interest },
                 { label: "Pendapatan Provisi", amount: provision },
+                ...(otherIncome !== 0
+                  ? [{ label: "Pendapatan Lainnya", amount: otherIncome }]
+                  : []),
                 ...expenses
                   .filter((expense) => expense.amount !== 0)
                   .map((expense) => ({
@@ -977,6 +1011,9 @@ export function balanceSheetAt(
       provisionParts: typedIncome
         ? [{ label: "Dari sheet", amount: provision }]
         : monthParts((row) => row.provision),
+      /** Pendapatan lainnya from January (`otherIncomeCategories`). */
+      otherIncome,
+      otherIncomeParts: typedIncome ? [] : otherIncomeParts,
       expenses,
       expenseTotal,
       netIncome,

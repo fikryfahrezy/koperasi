@@ -6,7 +6,7 @@ import {
   type LinePart,
   expenseCategories,
 } from "./balance-sheet";
-import { CashCategory } from "./store/koperasi";
+import { CashCategory, SavingsBookCategory } from "./store/koperasi";
 
 /** An amount per column; null where the column has no rincian (a year
  * without transactions in the app, whose Laba is typed). */
@@ -36,11 +36,22 @@ export interface IncomeStatement {
 
 /** The Biaya lines of the sheet, in its order. A line without categories
  * (Penghapusan Pinjaman) is 0. */
-const expenseLines: { label: string; categories: CashCategory[] }[] = [
+const expenseLines: {
+  label: string;
+  categories: (CashCategory | SavingsBookCategory)[];
+}[] = [
   { label: "Biaya Honor Pengurus", categories: [CashCategory.BoardExpense] },
   { label: "Biaya ATK", categories: [CashCategory.StationeryExpense] },
   { label: "Biaya Transfortasi", categories: [CashCategory.Transport] },
-  { label: "Biaya Lainnya", categories: [CashCategory.Other] },
+  // With what the bank deducts from Kas Buku Tabungan.
+  {
+    label: "Biaya Lainnya",
+    categories: [
+      CashCategory.Other,
+      SavingsBookCategory.InterestTax,
+      SavingsBookCategory.AdminFee,
+    ],
+  },
   { label: "Biaya Hutang", categories: [CashCategory.InterestExpense] },
   { label: "Sewa Kantor", categories: [CashCategory.OfficeRent] },
   { label: "Biaya Penghapusan Pinjaman", categories: [] },
@@ -63,6 +74,7 @@ export function incomeStatement(sheets: BalanceSheet[]): IncomeStatement {
       income.typedNetIncome !== undefined &&
       income.interest === 0 &&
       income.provision === 0 &&
+      !income.otherIncome &&
       income.expenseTotal === 0,
   );
 
@@ -70,7 +82,8 @@ export function incomeStatement(sheets: BalanceSheet[]): IncomeStatement {
     incomes.map((income, column) => (typedOnly[column] ? null : pick(income)));
 
   const categoryAmount =
-    (categories: readonly CashCategory[]) => (income: BalanceSheet["income"]) =>
+    (categories: readonly (CashCategory | SavingsBookCategory)[]) =>
+    (income: BalanceSheet["income"]) =>
       sum(
         income.expenses
           .filter((expense) => categories.includes(expense.category))
@@ -98,7 +111,9 @@ export function incomeStatement(sheets: BalanceSheet[]): IncomeStatement {
     typedOnly[column] ? income.typedNetIncome! : income.netIncome,
   );
 
-  const revenueTotal = amounts((income) => income.interest + income.provision);
+  const revenueTotal = amounts(
+    (income) => income.interest + income.provision + (income.otherIncome ?? 0),
+  );
 
   return {
     revenue: [
@@ -110,7 +125,10 @@ export function incomeStatement(sheets: BalanceSheet[]): IncomeStatement {
         label: "2. Pendapatan Provisi Pinjaman",
         amounts: amounts((income) => income.provision),
       },
-      { label: "3. Pendapatan lainnya", amounts: amounts(() => 0) },
+      {
+        label: "3. Pendapatan lainnya",
+        amounts: amounts((income) => income.otherIncome ?? 0),
+      },
     ],
     revenueTotal,
     expenses,
@@ -151,10 +169,17 @@ export function incomeBreakdown(sheet: BalanceSheet) {
       amount: income.provision,
       parts: income.provisionParts,
     },
-    { label: "Pendapatan lainnya", amount: 0, parts: [] },
+    {
+      label: "Pendapatan lainnya",
+      amount: income.otherIncome ?? 0,
+      parts: income.otherIncomeParts ?? [],
+    },
   ];
 
-  const lineOf = (label: string, categories: readonly CashCategory[]) => {
+  const lineOf = (
+    label: string,
+    categories: readonly (CashCategory | SavingsBookCategory)[],
+  ) => {
     const picked = income.expenses.filter((expense) =>
       categories.includes(expense.category),
     );
@@ -182,7 +207,8 @@ export function incomeBreakdown(sheet: BalanceSheet) {
 
   return {
     revenue,
-    revenueTotal: income.interest + income.provision,
+    revenueTotal:
+      income.interest + income.provision + (income.otherIncome ?? 0),
     expenses,
     expenseTotal: income.expenseTotal,
     // As in `incomeStatement`: a year with only its Laba typed shows that Laba.
@@ -190,6 +216,7 @@ export function incomeBreakdown(sheet: BalanceSheet) {
       income.typedNetIncome !== undefined &&
       income.interest === 0 &&
       income.provision === 0 &&
+      !income.otherIncome &&
       income.expenseTotal === 0
         ? income.typedNetIncome
         : income.netIncome,

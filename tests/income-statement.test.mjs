@@ -191,3 +191,53 @@ test("Rincian: a year with only its Laba typed shows that Laba", async () => {
   assert.equal(b.expenseTotal, 0);
   assert.equal(b.profit, 75_000);
 });
+
+test("Kas Buku Tabungan: bunga is Pendapatan lainnya, pajak and admin are Biaya Lainnya", async () => {
+  const { incomeBreakdown } = await import("../src/income-statement.ts");
+  const { balanceSheetAt } = await import("../src/balance-sheet.ts");
+  const bankRow = (businessDate, componentType, amount, inOut) => ({
+    businessDate,
+    description: componentType,
+    balance: 0,
+    status: "Terposting",
+    isReversal: false,
+    savingsBookIn: inOut === "in" ? amount : 0,
+    savingsBookOut: inOut === "out" ? amount : 0,
+    components: [{ componentType, amount }],
+  });
+  const ledger = { periods: ["2026-01"], loans: [], savings: [] };
+  const cashBook = {
+    openingBalance: 0,
+    savingsBookOpeningBalance: 0,
+    rows: [
+      bankRow("2026-01-31", "BUNGA_TABUNGAN", 2_000, "in"),
+      bankRow("2026-01-31", "PAJAK_BUNGA_TABUNGAN", 400, "out"),
+      bankRow("2026-01-31", "ADMIN_TABUNGAN", 7_000, "out"),
+      {
+        ...bankRow("2026-01-20", "LAINNYA", 100, "none"),
+      },
+    ],
+  };
+
+  const sheet = balanceSheetAt("2026-01", ledger, cashBook, [], {}, {});
+  assert.equal(sheet.income.otherIncome, 2_000);
+  assert.equal(sheet.income.netIncome, 2_000 - 400 - 7_000 - 100);
+
+  const s = incomeStatement([sheet]);
+  assert.deepEqual(s.revenue[2].amounts, [2_000]);
+  assert.deepEqual(s.revenueTotal, [2_000]);
+  const other = s.expenses.find((line) => line.label === "4. Biaya Lainnya");
+  assert.deepEqual(other.amounts, [7_500]);
+  assert.deepEqual(s.expenseTotal, [7_500]);
+  assert.deepEqual(s.profit, [2_000 - 7_500]);
+  assert.equal(s.expenses.length, 10, "no extra lines for bank deductions");
+
+  const b = incomeBreakdown(sheet);
+  assert.equal(b.revenue[2].amount, 2_000);
+  assert.equal(b.revenue[2].parts.length, 1);
+  assert.equal(b.revenueTotal, 2_000);
+  const otherLine = b.expenses.find((line) => line.label === "Biaya Lainnya");
+  assert.equal(otherLine.amount, 7_500);
+  assert.equal(otherLine.parts.length, 3);
+  assert.equal(b.profit, -5_500);
+});
